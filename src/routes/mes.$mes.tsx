@@ -355,7 +355,7 @@ function ContributionsPanel({ mes }: { mes: MonthKey }) {
                 type="number"
                 step="0.01"
                 placeholder="Estimado"
-                className="num col-span-6 h-8 text-right sm:col-span-1.5"
+                className="num col-span-6 h-8 text-right sm:col-span-2"
                 value={c.estimado || ""}
                 onChange={(e) =>
                   updateContribution(mes, c.id, { estimado: parseFloat(e.target.value) || 0 })
@@ -365,7 +365,7 @@ function ContributionsPanel({ mes }: { mes: MonthKey }) {
                 type="number"
                 step="0.01"
                 placeholder="Posto"
-                className="num col-span-5 h-8 text-right sm:col-span-1.5"
+                className="num col-span-5 h-8 text-right sm:col-span-2"
                 value={c.valorPosto || ""}
                 onChange={(e) =>
                   updateContribution(mes, c.id, { valorPosto: parseFloat(e.target.value) || 0 })
