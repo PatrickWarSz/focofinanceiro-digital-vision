@@ -18,8 +18,9 @@
   --radius-xl: 12px;
   --radius-2xl: 16px;
 
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-display: "Sora", "Manrope", system-ui, sans-serif;
+  --font-mono: "Manrope", ui-monospace, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
