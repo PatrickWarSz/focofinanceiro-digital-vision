@@ -127,26 +127,30 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: "cv11", "ss01", "ss03";
+    font-feature-settings: "ss01", "ss02";
   }
 
   .font-mono,
   code,
   kbd {
     font-family: var(--font-mono);
-    font-feature-settings: "zero", "ss01";
+    font-variant-numeric: tabular-nums;
   }
 
   h1,
   h2,
   h3,
   h4 {
-    letter-spacing: -0.01em;
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 }
 
 @utility num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "zero";
+  font-feature-settings: "tnum", "ss01";
+}
+
+@utility font-display {
+  font-family: var(--font-display);
 }
