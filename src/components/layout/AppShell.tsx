@@ -1,0 +1,91 @@
+import { Link, useLocation } from "@tanstack/react-router";
+import {
+  LayoutDashboard,
+  CalendarDays,
+  Settings,
+  Wallet,
+} from "lucide-react";
+import { type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { MONTHS } from "@/lib/finance/types";
+
+function NavLink({
+  to,
+  icon: Icon,
+  children,
+  exact,
+}: {
+  to: string;
+  icon: React.ComponentType<{ className?: string }>;
+  children: ReactNode;
+  exact?: boolean;
+}) {
+  const { pathname } = useLocation();
+  const active = exact ? pathname === to : pathname === to || pathname.startsWith(to + "/");
+  return (
+    <Link
+      to={to}
+      className={cn(
+        "group flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
+        active
+          ? "bg-sidebar-accent text-sidebar-primary font-medium"
+          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+      )}
+    >
+      <Icon className="size-4 shrink-0" />
+      <span className="truncate">{children}</span>
+    </Link>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-screen bg-surface">
+      <div className="mx-auto flex max-w-[1400px]">
+        {/* Sidebar */}
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-sidebar px-3 py-5 md:flex">
+          <div className="px-2 pb-5">
+            <Link to="/" className="flex items-center gap-2">
+              <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
+                <Wallet className="size-4" />
+              </div>
+              <div className="leading-tight">
+                <div className="text-sm font-semibold tracking-tight">FocoFinanceiro</div>
+                <div className="font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
+                  controle &gt; pessoal
+                </div>
+              </div>
+            </Link>
+          </div>
+
+          <nav className="flex flex-col gap-0.5">
+            <NavLink to="/" icon={LayoutDashboard} exact>
+              Relatório anual
+            </NavLink>
+            <NavLink to="/configuracoes" icon={Settings}>
+              Configurações
+            </NavLink>
+          </nav>
+
+          <div className="mt-6 px-2 pb-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            Meses
+          </div>
+          <nav className="flex flex-col gap-0.5 overflow-y-auto pb-4">
+            {MONTHS.map((m) => (
+              <NavLink key={m.key} to={`/mes/${m.key}`} icon={CalendarDays}>
+                {m.label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div className="mt-auto px-2 pt-4 text-[10px] text-muted-foreground">
+            v1 · localStorage
+          </div>
+        </aside>
+
+        {/* Main */}
+        <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
+      </div>
+    </div>
+  );
+}
