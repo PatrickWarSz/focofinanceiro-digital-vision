@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Section, PageHeader } from "@/components/ui-extra/Section";
 import { KpiCard } from "@/components/ui-extra/KpiCard";
-import { QuickAddBar } from "@/components/finance/QuickAddBar";
 import { DailyChart } from "@/components/finance/DailyChart";
+import { TransactionSheet } from "@/components/finance/TransactionSheet";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
 import { Button } from "@/components/ui/button";
@@ -17,19 +17,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { formatBRL } from "@/lib/finance/format";
 import {
   Plus,
   Trash2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   ArrowUpRight,
   ArrowDownRight,
+  Pencil,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 const MONTH_KEYS: MonthKey[] = MONTHS.map((m) => m.key);
-const PAYMENT_FALLBACK = ["Pix", "Dinheiro", "Boleto", "Débito"];
 
 export const Route = createFileRoute("/mes/$mes")({
   parseParams: ({ mes }) => {
@@ -49,7 +57,7 @@ export const Route = createFileRoute("/mes/$mes")({
   component: MonthPage,
 });
 
-/* ---------- Pequenos componentes utilitários ---------- */
+/* ---------- utilitários ---------- */
 
 function HeadCell({ children, align = "left" }: { children: React.ReactNode; align?: "left" | "right" }) {
   return (
@@ -104,16 +112,26 @@ function MoneyText({ value, tone }: { value: number; tone?: "muted" | "good" | "
   );
 }
 
-/* ---------- Blocos ---------- */
+function EmptyMsg({ children }: { children: React.ReactNode }) {
+  return <p className="py-4 text-sm text-muted-foreground">{children}</p>;
+}
+function CfgLink() {
+  return (
+    <Link to="/configuracoes" className="text-primary hover:underline">
+      Configurações
+    </Link>
+  );
+}
+
+/* ---------- Planejamento: estimativas ---------- */
 
 function EntradasBlock({ mes }: { mes: MonthKey }) {
   const { state, setEstimado } = useFinance();
   const md = state.meses[mes];
   const s = monthSummary(state, mes);
   const cats = state.categorias.filter((c) => c.grupo === "entrada");
-
   return (
-    <Section title="Entradas" description="Tipo de entrada, estimado e o que efetivamente caiu.">
+    <Section title="Entradas previstas" description="Quanto espera receber este mês.">
       {cats.length === 0 ? (
         <EmptyMsg>Cadastre tipos de entrada em <CfgLink />.</EmptyMsg>
       ) : (
@@ -123,26 +141,19 @@ function EntradasBlock({ mes }: { mes: MonthKey }) {
               <HeadCell>Tipo</HeadCell>
               <HeadCell align="right">Estimado</HeadCell>
               <HeadCell align="right">Real</HeadCell>
-              <HeadCell align="right">Diferença</HeadCell>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {cats.map((c) => {
               const est = md.entradas.find((r) => r.categoriaId === c.id)?.estimado ?? 0;
               const real = s.realPorCategoria(c.id);
-              const diff = real - est;
               return (
                 <tr key={c.id}>
                   <td className="px-2 py-1 text-sm">{c.nome}</td>
                   <td className="px-1 py-1">
                     <NumberCell value={est} onChange={(n) => setEstimado(mes, "entradas", c.id, n)} />
                   </td>
-                  <td className="px-2 py-2 text-right">
-                    <MoneyText value={real} tone="muted" />
-                  </td>
-                  <td className="px-2 py-2 text-right">
-                    <MoneyText value={diff} tone={diff >= 0 ? "good" : "bad"} />
-                  </td>
+                  <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
                 </tr>
               );
             })}
@@ -152,9 +163,6 @@ function EntradasBlock({ mes }: { mes: MonthKey }) {
               <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
               <td className="px-2 py-2 text-right"><MoneyText value={s.entradaEstimada} tone="strong" /></td>
               <td className="px-2 py-2 text-right"><MoneyText value={s.entradaReal} tone="strong" /></td>
-              <td className="px-2 py-2 text-right">
-                <MoneyText value={s.entradaReal - s.entradaEstimada} tone={s.entradaReal - s.entradaEstimada >= 0 ? "good" : "bad"} />
-              </td>
             </tr>
           </tfoot>
         </table>
@@ -192,7 +200,7 @@ function GastosBlock({
             <tr className="border-b border-border">
               <HeadCell>Categoria</HeadCell>
               <HeadCell align="right">Estimado</HeadCell>
-              <HeadCell align="right">Gasto real</HeadCell>
+              <HeadCell align="right">Real</HeadCell>
               <HeadCell align="right">Falta</HeadCell>
             </tr>
           </thead>
@@ -207,9 +215,7 @@ function GastosBlock({
                   <td className="px-1 py-1">
                     <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} />
                   </td>
-                  <td className="px-2 py-2 text-right">
-                    <MoneyText value={real} tone="muted" />
-                  </td>
+                  <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
                   <td className="px-2 py-2 text-right">
                     <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} />
                   </td>
@@ -237,18 +243,17 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
   const { state, setInvoicePago, setFaturaInicial } = useFinance();
   if (state.cartoes.length === 0)
     return (
-      <Section title="Controle da fatura dos cartões">
+      <Section title="Fatura dos cartões">
         <EmptyMsg>Cadastre cartões em <CfgLink />.</EmptyMsg>
       </Section>
     );
-
   return (
-    <Section title="Controle da fatura dos cartões" description="Inicial (meses anteriores) + compras do mês = fatura atual.">
+    <Section title="Fatura dos cartões" description="Anterior + compras do mês = fatura atual.">
       <table className="w-full">
         <thead>
           <tr className="border-b border-border">
             <HeadCell>Cartão</HeadCell>
-            <HeadCell align="right">Anteriores</HeadCell>
+            <HeadCell align="right">Anterior</HeadCell>
             <HeadCell align="right">Atual</HeadCell>
             <HeadCell align="right">Pago</HeadCell>
           </tr>
@@ -280,11 +285,10 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
   const { state, addContribution, updateContribution, removeContribution } = useFinance();
   const md = state.meses[mes];
   const cats = state.categorias.filter((c) => c.grupo === "contribuicao");
-
   return (
     <Section
-      title="Caixinha da contribuição"
-      description="Reservas e aportes do mês."
+      title="Contribuições / metas"
+      description="Reservas e aportes."
       action={
         <Button
           size="sm"
@@ -304,8 +308,7 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
         <table className="w-full">
           <thead>
             <tr className="border-b border-border">
-              <HeadCell>Categoria</HeadCell>
-              <HeadCell>Nome</HeadCell>
+              <HeadCell>Meta</HeadCell>
               <HeadCell align="right">Estimado</HeadCell>
               <HeadCell align="right">Posto</HeadCell>
               <HeadCell> </HeadCell>
@@ -315,23 +318,11 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
             {md.contributions.map((c) => (
               <tr key={c.id}>
                 <td className="px-1 py-1">
-                  <Select value={c.categoriaId} onValueChange={(v) => updateContribution(mes, c.id, { categoriaId: v })}>
-                    <SelectTrigger className="h-8 border-transparent bg-transparent text-sm shadow-none">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {cats.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.id}>{cat.nome}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </td>
-                <td className="px-1 py-1">
                   <Input
                     value={c.nome}
                     onChange={(e) => updateContribution(mes, c.id, { nome: e.target.value })}
                     className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                    placeholder="Descrição"
+                    placeholder="Ex.: Reserva"
                   />
                 </td>
                 <td className="px-1 py-1">
@@ -362,7 +353,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
   const md = state.meses[mes];
   return (
     <Section
-      title="Dívidas para pagar este mês"
+      title="Dívidas a pagar"
       action={
         <Button size="sm" variant="outline" onClick={() => addDebt(mes, { nome: "", estimado: 0, valorPago: 0 })}>
           <Plus className="size-3.5" /> Adicionar
@@ -375,8 +366,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
         <table className="w-full">
           <thead>
             <tr className="border-b border-border">
-              <HeadCell>Nome</HeadCell>
-              <HeadCell>Data</HeadCell>
+              <HeadCell>Descrição</HeadCell>
               <HeadCell align="right">Estimado</HeadCell>
               <HeadCell align="right">Pago</HeadCell>
               <HeadCell> </HeadCell>
@@ -391,14 +381,6 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                     onChange={(e) => updateDebt(mes, d.id, { nome: e.target.value })}
                     className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
                     placeholder="Descrição"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <Input
-                    type="date"
-                    value={d.data ?? ""}
-                    onChange={(e) => updateDebt(mes, d.id, { data: e.target.value })}
-                    className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
                   />
                 </td>
                 <td className="px-1 py-1">
@@ -434,7 +416,7 @@ function SituacaoBlock({ mes }: { mes: MonthKey }) {
     { label: "Só no próximo mês", v: s.pagoNoProxMes },
   ];
   return (
-    <Section title="Situação da saída do seu dinheiro" description="De onde está saindo o dinheiro este mês.">
+    <Section title="Para onde foi o dinheiro" description="Distribuição da saída deste mês.">
       <ul className="divide-y divide-border">
         {rows.map((r) => (
           <li key={r.label} className="flex items-center justify-between py-2">
@@ -457,7 +439,7 @@ function NotesBlock({ mes }: { mes: MonthKey }) {
   const { state, patchMonth } = useFinance();
   const md = state.meses[mes];
   return (
-    <Section title="Recomendações e objetivos para o próximo mês">
+    <Section title="Observações e objetivos do próximo mês">
       <Textarea
         value={md.notas ?? ""}
         onChange={(e) => patchMonth(mes, { notas: e.target.value })}
@@ -468,246 +450,220 @@ function NotesBlock({ mes }: { mes: MonthKey }) {
   );
 }
 
-/* ---------- Movimentações: inline-add + lista ---------- */
+/* ---------- Movimentações (lista clean + filtro) ---------- */
 
-function MovimentacoesBlock({ mes }: { mes: MonthKey }) {
-  const { state, addTransaction, updateTransaction, removeTransaction } = useFinance();
+function MovimentacoesBlock({
+  mes,
+  onAdd,
+  onEdit,
+}: {
+  mes: MonthKey;
+  onAdd: () => void;
+  onEdit: (t: Transaction) => void;
+}) {
+  const { state, removeTransaction } = useFinance();
   const md = state.meses[mes];
+  const [filtro, setFiltro] = useState<"todos" | "entrada" | "saida">("todos");
+  const [busca, setBusca] = useState("");
+  const [catFiltro, setCatFiltro] = useState<string>("todas");
 
-  const sorted = useMemo(
-    () => [...md.transactions].sort((a, b) => b.data.localeCompare(a.data)),
-    [md.transactions],
-  );
+  const sorted = useMemo(() => {
+    return [...md.transactions]
+      .filter((t) => filtro === "todos" || t.tipo === filtro)
+      .filter((t) => catFiltro === "todas" || t.categoriaId === catFiltro)
+      .filter((t) =>
+        busca.trim()
+          ? t.descricao.toLowerCase().includes(busca.toLowerCase())
+          : true,
+      )
+      .sort((a, b) => b.data.localeCompare(a.data));
+  }, [md.transactions, filtro, catFiltro, busca]);
 
   const catName = (id: string) => state.categorias.find((c) => c.id === id)?.nome ?? "—";
-  const pgs = state.categorias.filter((c) => c.grupo === "pagamento").map((c) => c.nome);
-  const methods = pgs.length ? pgs : PAYMENT_FALLBACK;
-
-  const today = new Date().toISOString().slice(0, 10);
-  const [draft, setDraft] = useState<Omit<Transaction, "id">>({
-    data: today,
-    tipo: "saida",
-    categoriaId: "",
-    descricao: "",
-    valor: 0,
-    formaPagamento: "Pix",
-    parcelas: 1,
-    proxMes: false,
-  });
-
-  const availableCats = state.categorias.filter((c) =>
-    draft.tipo === "entrada"
-      ? c.grupo === "entrada"
-      : c.grupo === "essencial" || c.grupo === "nao_essencial",
-  );
-
-  function commitDraft() {
-    if (!draft.categoriaId) return toast.error("Selecione a categoria");
-    if (!draft.valor) return toast.error("Informe o valor");
-    addTransaction(mes, draft);
-    toast.success("Lançado");
-    setDraft((d) => ({ ...d, descricao: "", valor: 0 }));
-  }
 
   return (
     <Section
-      title={`Movimentações do mês (${md.transactions.length})`}
-      description="Cada lançamento alimenta automaticamente os totais reais de cada bloco acima."
+      title={`Movimentações (${md.transactions.length})`}
+      description="Cada lançamento alimenta automaticamente os totais dos blocos de planejamento."
+      action={
+        <Button onClick={onAdd} className="gap-1.5">
+          <Plus className="size-4" /> Novo lançamento
+        </Button>
+      }
     >
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px]">
-          <thead>
-            <tr className="border-b border-border bg-surface">
-              <HeadCell>Data</HeadCell>
-              <HeadCell>Tipo</HeadCell>
-              <HeadCell>Categoria</HeadCell>
-              <HeadCell>Descrição</HeadCell>
-              <HeadCell align="right">Valor</HeadCell>
-              <HeadCell>Pgto</HeadCell>
-              <HeadCell>Parc.</HeadCell>
-              <HeadCell>Próx.</HeadCell>
-              <HeadCell> </HeadCell>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {/* Linha de cadastro inline (igual planilha) */}
-            <tr className="bg-primary/[0.03]">
-              <td className="px-1 py-1">
-                <Input
-                  type="date"
-                  value={draft.data}
-                  onChange={(e) => setDraft((d) => ({ ...d, data: e.target.value }))}
-                  className="h-8 w-[130px] border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                />
-              </td>
-              <td className="px-1 py-1">
-                <Select
-                  value={draft.tipo}
-                  onValueChange={(v) => setDraft((d) => ({ ...d, tipo: v as "entrada" | "saida", categoriaId: "" }))}
-                >
-                  <SelectTrigger className="h-8 w-[100px] border-transparent bg-transparent text-sm shadow-none">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="entrada">Entrada</SelectItem>
-                    <SelectItem value="saida">Saída</SelectItem>
-                  </SelectContent>
-                </Select>
-              </td>
-              <td className="px-1 py-1">
-                <Select value={draft.categoriaId} onValueChange={(v) => setDraft((d) => ({ ...d, categoriaId: v }))}>
-                  <SelectTrigger className="h-8 min-w-[140px] border-transparent bg-transparent text-sm shadow-none">
-                    <SelectValue placeholder="—" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableCats.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </td>
-              <td className="px-1 py-1">
-                <Input
-                  value={draft.descricao}
-                  onChange={(e) => setDraft((d) => ({ ...d, descricao: e.target.value }))}
-                  placeholder="Descrição"
-                  onKeyDown={(e) => e.key === "Enter" && commitDraft()}
-                  className="h-8 min-w-[160px] border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                />
-              </td>
-              <td className="px-1 py-1">
-                <NumberCell value={draft.valor} onChange={(n) => setDraft((d) => ({ ...d, valor: n }))} />
-              </td>
-              <td className="px-1 py-1">
-                <Select
-                  value={draft.cardId ? `card:${draft.cardId}` : `pg:${draft.formaPagamento}`}
-                  onValueChange={(v) => {
-                    if (v.startsWith("card:")) {
-                      const id = v.slice(5);
-                      const card = state.cartoes.find((c) => c.id === id);
-                      setDraft((d) => ({ ...d, cardId: id, formaPagamento: card?.nome ?? "Cartão" }));
-                    } else {
-                      setDraft((d) => ({ ...d, cardId: undefined, formaPagamento: v.slice(3) }));
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-8 w-[130px] border-transparent bg-transparent text-sm shadow-none">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {methods.map((p) => (
-                      <SelectItem key={p} value={`pg:${p}`}>{p}</SelectItem>
-                    ))}
-                    {state.cartoes.map((c) => (
-                      <SelectItem key={c.id} value={`card:${c.id}`}>Cartão · {c.nome}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </td>
-              <td className="px-1 py-1">
-                <Input
-                  type="number"
-                  min={1}
-                  value={draft.parcelas || 1}
-                  onChange={(e) => setDraft((d) => ({ ...d, parcelas: parseInt(e.target.value) || 1 }))}
-                  className="num h-8 w-14 border-transparent bg-transparent text-center text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                />
-              </td>
-              <td className="px-1 py-1 text-center">
-                <input
-                  type="checkbox"
-                  checked={!!draft.proxMes}
-                  onChange={(e) => setDraft((d) => ({ ...d, proxMes: e.target.checked }))}
-                  className="size-4 accent-[color:var(--color-primary)]"
-                />
-              </td>
-              <td className="w-10 px-1 text-right">
-                <Button size="sm" className="h-8 w-8 p-0" onClick={commitDraft} aria-label="Lançar">
-                  <Plus className="size-4" />
-                </Button>
-              </td>
-            </tr>
+      {/* Filtros */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-md border border-border bg-surface p-0.5">
+          {(["todos", "entrada", "saida"] as const).map((opt) => (
+            <button
+              key={opt}
+              onClick={() => setFiltro(opt)}
+              className={cn(
+                "rounded px-3 py-1 text-xs font-medium capitalize transition-colors",
+                filtro === opt
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {opt === "todos" ? "Todos" : opt === "entrada" ? "Entradas" : "Saídas"}
+            </button>
+          ))}
+        </div>
+        <Select value={catFiltro} onValueChange={setCatFiltro}>
+          <SelectTrigger className="h-8 w-[180px] text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="todas">Todas categorias</SelectItem>
+            {state.categorias
+              .filter((c) => c.grupo !== "pagamento")
+              .map((c) => (
+                <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+              ))}
+          </SelectContent>
+        </Select>
+        <Input
+          placeholder="Buscar descrição…"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          className="h-8 max-w-[220px] text-xs"
+        />
+      </div>
 
-            {sorted.map((t) => (
-              <tr key={t.id} className="hover:bg-surface">
-                <td className="px-1 py-1">
-                  <Input
-                    type="date"
-                    value={t.data}
-                    onChange={(e) => updateTransaction(mes, t.id, { data: e.target.value })}
-                    className="num h-8 w-[130px] border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                  />
-                </td>
-                <td className="px-2 py-2">
-                  {t.tipo === "entrada" ? (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[color:var(--color-success)]">
-                      <ArrowUpRight className="size-3.5" /> Entrada
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
-                      <ArrowDownRight className="size-3.5" /> Saída
-                    </span>
+      {md.transactions.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-surface px-4 py-10 text-center">
+          <div className="mb-2 grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
+            <Sparkles className="size-5" />
+          </div>
+          <h3 className="text-sm font-semibold">Nenhuma movimentação ainda</h3>
+          <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+            Clique em <strong>Novo lançamento</strong> para registrar a primeira entrada ou saída deste mês.
+          </p>
+          <Button onClick={onAdd} className="mt-4 gap-1.5">
+            <Plus className="size-4" /> Novo lançamento
+          </Button>
+        </div>
+      ) : sorted.length === 0 ? (
+        <EmptyMsg>Nenhum resultado para o filtro atual.</EmptyMsg>
+      ) : (
+        <ul className="divide-y divide-border">
+          {sorted.map((t) => {
+            const isEntrada = t.tipo === "entrada";
+            return (
+              <li
+                key={t.id}
+                className="group flex items-center gap-3 py-2.5 transition-colors hover:bg-surface/60"
+              >
+                {/* indicador de tipo */}
+                <div
+                  className={cn(
+                    "grid size-9 shrink-0 place-items-center rounded-full",
+                    isEntrada
+                      ? "bg-[color:var(--color-success)]/10 text-[color:var(--color-success)]"
+                      : "bg-destructive/10 text-destructive",
                   )}
-                </td>
-                <td className="px-2 py-2 text-sm">{catName(t.categoriaId)}</td>
-                <td className="px-1 py-1">
-                  <Input
-                    value={t.descricao}
-                    onChange={(e) => updateTransaction(mes, t.id, { descricao: e.target.value })}
-                    className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <NumberCell value={t.valor} onChange={(n) => updateTransaction(mes, t.id, { valor: n })} />
-                </td>
-                <td className="px-2 py-2">
-                  <span className="rounded border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                    {t.cardId
-                      ? `Cartão · ${state.cartoes.find((c) => c.id === t.cardId)?.nome ?? ""}`
-                      : t.formaPagamento}
-                  </span>
-                </td>
-                <td className="num px-2 py-2 text-center text-sm text-muted-foreground">
-                  {t.parcelas ?? 1}
-                </td>
-                <td className="px-2 py-2 text-center">
-                  <input
-                    type="checkbox"
-                    checked={!!t.proxMes}
-                    onChange={(e) => updateTransaction(mes, t.id, { proxMes: e.target.checked })}
-                    className="size-4 accent-[color:var(--color-primary)]"
-                  />
-                </td>
-                <td className="w-10 px-1 text-right">
+                >
+                  {isEntrada ? (
+                    <ArrowUpRight className="size-4" />
+                  ) : (
+                    <ArrowDownRight className="size-4" />
+                  )}
+                </div>
+
+                {/* descrição + meta */}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium">
+                      {t.descricao || catName(t.categoriaId)}
+                    </span>
+                    {t.proxMes && (
+                      <span className="rounded bg-warning/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[color:var(--color-warning)]">
+                        Próx. mês
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                    <span>{new Date(t.data + "T00:00").toLocaleDateString("pt-BR")}</span>
+                    <span aria-hidden>·</span>
+                    <span>{catName(t.categoriaId)}</span>
+                    <span aria-hidden>·</span>
+                    <span>
+                      {t.cardId
+                        ? `Cartão · ${state.cartoes.find((c) => c.id === t.cardId)?.nome ?? ""}`
+                        : t.formaPagamento}
+                    </span>
+                    {(t.parcelas ?? 1) > 1 && (
+                      <>
+                        <span aria-hidden>·</span>
+                        <span>{t.parcelas}x</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* valor */}
+                <div
+                  className={cn(
+                    "num shrink-0 text-right text-sm font-semibold tabular-nums",
+                    isEntrada ? "text-[color:var(--color-success)]" : "text-foreground",
+                  )}
+                >
+                  {isEntrada ? "+" : "−"} {formatBRL(t.valor)}
+                </div>
+
+                {/* ações */}
+                <div className="ml-1 flex shrink-0 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                  <button
+                    onClick={() => onEdit(t)}
+                    className="rounded p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    aria-label="Editar"
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
                   <button
                     onClick={() => {
                       removeTransaction(mes, t.id);
-                      toast.success("Removido");
+                      toast.success("Movimentação removida");
                     }}
                     className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    aria-label="Remover"
                   >
-                    <Trash2 className="size-4" />
+                    <Trash2 className="size-3.5" />
                   </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </Section>
   );
 }
 
-/* ---------- Helpers ---------- */
+/* ---------- Onboarding (quando não tem categorias) ---------- */
 
-function EmptyMsg({ children }: { children: React.ReactNode }) {
-  return <p className="py-4 text-sm text-muted-foreground">{children}</p>;
-}
-function CfgLink() {
+function OnboardingCard() {
   return (
-    <Link to="/configuracoes" className="text-primary hover:underline">
-      Configurações
-    </Link>
+    <div className="rounded-xl border border-dashed border-primary/40 bg-primary/[0.04] p-5">
+      <div className="flex items-start gap-3">
+        <div className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
+          <Sparkles className="size-4" />
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-semibold">Bem-vindo ao FocoFinanceiro</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Para começar, ajuste as categorias e cartões em <CfgLink />. Depois, volte aqui e
+            clique em <strong>Novo lançamento</strong>.
+          </p>
+        </div>
+        <Link
+          to="/configuracoes"
+          className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          Configurar
+        </Link>
+      </div>
+    </div>
   );
 }
 
@@ -717,24 +673,33 @@ function MonthPage() {
   const { mes } = Route.useParams();
   const { state } = useFinance();
   const s = monthSummary(state, mes);
+  const md = state.meses[mes];
   const label = MONTHS.find((m) => m.key === mes)?.label ?? mes;
 
   const idx = MONTH_KEYS.indexOf(mes);
   const prev = MONTH_KEYS[(idx + 11) % 12];
   const next = MONTH_KEYS[(idx + 1) % 12];
 
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const [planOpen, setPlanOpen] = useState(true);
+
+  const hasNoCats = state.categorias.length === 0;
+  const hasNoActivity = md.transactions.length === 0 && state.cartoes.length === 0;
+
   return (
     <AppShell>
       <PageHeader
         eyebrow={`Mês · ${state.ano}`}
         title={label}
-        description="Tudo do mês em uma única tela: KPIs, blocos editáveis e log de movimentações."
+        description="KPIs em tempo real, lançamentos rápidos e blocos de planejamento."
         action={
           <div className="flex gap-1.5">
             <Link
               to="/mes/$mes"
               params={{ mes: prev }}
               className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
+              aria-label="Mês anterior"
             >
               <ChevronLeft className="size-3.5" />
               {MONTHS.find((m) => m.key === prev)?.short}
@@ -743,16 +708,29 @@ function MonthPage() {
               to="/mes/$mes"
               params={{ mes: next }}
               className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
+              aria-label="Próximo mês"
             >
               {MONTHS.find((m) => m.key === next)?.short}
               <ChevronRight className="size-3.5" />
             </Link>
+            <Button
+              onClick={() => { setEditing(null); setSheetOpen(true); }}
+              className="ml-1 gap-1.5"
+            >
+              <Plus className="size-4" /> Novo lançamento
+            </Button>
           </div>
         }
       />
 
-      {/* KPIs (Estimado vs Real) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {hasNoCats && (
+        <div className="mb-4">
+          <OnboardingCard />
+        </div>
+      )}
+
+      {/* KPIs */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <KpiCard label="Entrada" tone="primary" estimado={s.entradaEstimada} real={s.entradaReal} />
         <KpiCard label="Saída" estimado={s.saidaEstimadaTotal} real={s.saidaRealTotal} invert />
         <KpiCard
@@ -763,37 +741,79 @@ function MonthPage() {
         />
       </div>
 
-      {/* Linha 1: Entradas | Cartões | Contribuições */}
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <EntradasBlock mes={mes} />
-        <CartoesBlock mes={mes} />
-        <ContribuicoesBlock mes={mes} />
+      {/* Movimentações — ação diária no destaque */}
+      <div className="mt-5">
+        <MovimentacoesBlock
+          mes={mes}
+          onAdd={() => { setEditing(null); setSheetOpen(true); }}
+          onEdit={(t) => { setEditing(t); setSheetOpen(true); }}
+        />
       </div>
 
-      {/* Linha 2: Essenciais | Dívidas */}
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <GastosBlock mes={mes} grupo="essenciais" title="Controle de gastos essenciais" />
-        <DividasBlock mes={mes} />
-      </div>
+      {/* Planejamento — recolhível para não poluir */}
+      <Collapsible open={planOpen} onOpenChange={setPlanOpen} className="mt-5">
+        <CollapsibleTrigger className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-5 py-3 text-left transition-colors hover:bg-surface">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight">Planejamento do mês</h2>
+            <p className="text-xs text-muted-foreground">
+              Estimativas, cartões, dívidas e contribuições.
+            </p>
+          </div>
+          <ChevronDown
+            className={cn(
+              "size-4 text-muted-foreground transition-transform",
+              planOpen && "rotate-180",
+            )}
+          />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="mt-3 space-y-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <EntradasBlock mes={mes} />
+            <CartoesBlock mes={mes} />
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <GastosBlock mes={mes} grupo="essenciais" title="Gastos essenciais" description="Aluguel, contas, mercado…" />
+            <GastosBlock mes={mes} grupo="naoEssenciais" title="Gastos não essenciais" description="Lazer, delivery, supérfluos." />
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <DividasBlock mes={mes} />
+            <ContribuicoesBlock mes={mes} />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
 
-      {/* Linha 3: Não essenciais | Situação saída + gráfico */}
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <GastosBlock mes={mes} grupo="naoEssenciais" title="Controle de gastos não essenciais" />
+      {/* Resumo final + notas */}
+      <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SituacaoBlock mes={mes} />
-      </div>
-
-      {/* Log de movimentações */}
-      <div className="mt-4">
-        <MovimentacoesBlock mes={mes} />
-      </div>
-
-      {/* Notas */}
-      <div className="mt-4">
         <NotesBlock mes={mes} />
       </div>
 
-      {/* Quick add fixo */}
-      <QuickAddBar mes={mes} />
+      <TransactionSheet
+        mes={mes}
+        open={sheetOpen}
+        onOpenChange={(o) => {
+          setSheetOpen(o);
+          if (!o) setEditing(null);
+        }}
+        editing={editing as (Transaction & { id: string }) | null}
+      />
+
+      {/* FAB mobile */}
+      <button
+        onClick={() => { setEditing(null); setSheetOpen(true); }}
+        className="fixed bottom-5 right-5 z-30 grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform hover:scale-105 md:hidden"
+        aria-label="Novo lançamento"
+      >
+        <Plus className="size-6" />
+      </button>
+
+      {/* nota local no rodapé */}
+      {hasNoActivity && !hasNoCats && (
+        <p className="mt-8 text-center text-xs text-muted-foreground">
+          Dica: comece definindo o <strong>estimado</strong> de cada categoria no Planejamento e
+          depois lance suas movimentações conforme acontecem.
+        </p>
+      )}
     </AppShell>
   );
 }
