@@ -670,7 +670,7 @@ function OnboardingCard() {
 /* ---------- Página ---------- */
 
 function MonthPage() {
-  const { mes } = Route.useParams();
+  const { mes } = Route.useParams() as { mes: MonthKey };
   const { state } = useFinance();
   const s = monthSummary(state, mes);
   const md = state.meses[mes];
