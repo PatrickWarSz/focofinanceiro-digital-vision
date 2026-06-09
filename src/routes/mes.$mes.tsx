@@ -75,19 +75,30 @@ function HeadCell({ children, align = "left" }: { children: React.ReactNode; ali
 function NumberCell({
   value,
   onChange,
-  placeholder = "0,00",
+  placeholder = "R$ 0,00",
+  highlight = false,
 }: {
   value: number;
   onChange: (n: number) => void;
   placeholder?: string;
+  /** Quando true e value=0, o input fica com cor primária para chamar atenção. */
+  highlight?: boolean;
 }) {
+  const empty = !value;
   return (
     <Input
       type="number"
       step="0.01"
       value={value || ""}
       onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
-      className="num h-8 w-full border-transparent bg-transparent text-right text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
+      className={cn(
+        "num h-9 w-full text-right text-sm shadow-none",
+        empty && highlight
+          ? "border-dashed border-primary/40 bg-primary/[0.04] text-primary placeholder:text-primary/60"
+          : empty
+            ? "border-dashed border-border/80 bg-surface placeholder:text-muted-foreground/60"
+            : "border-input bg-background",
+      )}
       placeholder={placeholder}
     />
   );
