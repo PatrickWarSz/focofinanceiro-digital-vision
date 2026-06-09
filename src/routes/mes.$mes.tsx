@@ -224,7 +224,7 @@ function GastosBlock({
                 <tr key={c.id}>
                   <td className="px-2 py-1 text-sm">{c.nome}</td>
                   <td className="px-1 py-1">
-                    <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} />
+                    <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
                   </td>
                   <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
                   <td className="px-2 py-2 text-right">
