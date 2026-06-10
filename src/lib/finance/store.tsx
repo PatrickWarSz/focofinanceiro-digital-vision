@@ -138,6 +138,20 @@ interface Ctx {
   updateContribution: (mes: MonthKey, id: string, patch: Partial<Contribution>) => void;
   removeContribution: (mes: MonthKey, id: string) => void;
 
+  // Recorrências
+  addRecurrence: (r: Omit<Recurrence, "id" | "aplicadoEm">) => void;
+  updateRecurrence: (id: string, patch: Partial<Recurrence>) => void;
+  removeRecurrence: (id: string) => void;
+  applyRecurrences: (mes: MonthKey) => number;
+
+  // Metas
+  addGoal: (g: Omit<Goal, "id">) => void;
+  updateGoal: (id: string, patch: Partial<Goal>) => void;
+  removeGoal: (id: string) => void;
+
+  // Plano
+  copyPlanFromPreviousMonth: (mes: MonthKey) => boolean;
+
   resetAll: () => void;
   exportJSON: () => string;
   importJSON: (raw: string) => boolean;
