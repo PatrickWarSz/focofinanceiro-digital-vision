@@ -9,10 +9,22 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as RecorrenciasRouteImport } from './routes/recorrencias'
+import { Route as MetasRouteImport } from './routes/metas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
 
+const RecorrenciasRoute = RecorrenciasRouteImport.update({
+  id: '/recorrencias',
+  path: '/recorrencias',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MetasRoute = MetasRouteImport.update({
+  id: '/metas',
+  path: '/metas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
   id: '/configuracoes',
   path: '/configuracoes',
@@ -32,35 +44,63 @@ const MesMesRoute = MesMesRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/metas': typeof MetasRoute
+  '/recorrencias': typeof RecorrenciasRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/metas': typeof MetasRoute
+  '/recorrencias': typeof RecorrenciasRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/metas': typeof MetasRoute
+  '/recorrencias': typeof RecorrenciasRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/configuracoes' | '/mes/$mes'
+  fullPaths: '/' | '/configuracoes' | '/metas' | '/recorrencias' | '/mes/$mes'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/configuracoes' | '/mes/$mes'
-  id: '__root__' | '/' | '/configuracoes' | '/mes/$mes'
+  to: '/' | '/configuracoes' | '/metas' | '/recorrencias' | '/mes/$mes'
+  id:
+    | '__root__'
+    | '/'
+    | '/configuracoes'
+    | '/metas'
+    | '/recorrencias'
+    | '/mes/$mes'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
+  MetasRoute: typeof MetasRoute
+  RecorrenciasRoute: typeof RecorrenciasRoute
   MesMesRoute: typeof MesMesRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/recorrencias': {
+      id: '/recorrencias'
+      path: '/recorrencias'
+      fullPath: '/recorrencias'
+      preLoaderRoute: typeof RecorrenciasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/metas': {
+      id: '/metas'
+      path: '/metas'
+      fullPath: '/metas'
+      preLoaderRoute: typeof MetasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/configuracoes': {
       id: '/configuracoes'
       path: '/configuracoes'
@@ -88,8 +128,20 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
+  MetasRoute: MetasRoute,
+  RecorrenciasRoute: RecorrenciasRoute,
   MesMesRoute: MesMesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}
