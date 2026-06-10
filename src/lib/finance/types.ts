@@ -24,10 +24,25 @@ export type CategoryGroup =
   | "pagamento"
   | "contribuicao";
 
+/** Paleta de cores para categorias (pré-definida). */
+export const CATEGORY_COLORS = [
+  "#2563EB", // azul
+  "#10B981", // verde
+  "#F59E0B", // âmbar
+  "#EF4444", // vermelho
+  "#8B5CF6", // roxo
+  "#EC4899", // rosa
+  "#14B8A6", // teal
+  "#F97316", // laranja
+  "#64748B", // slate
+  "#0EA5E9", // sky
+] as const;
+
 export interface Category {
   id: string;
   nome: string;
   grupo: CategoryGroup;
+  cor?: string;
 }
 
 export interface Card {
@@ -70,17 +85,45 @@ export interface Transaction {
   categoriaId: string;
   descricao: string;
   valor: number;
-  formaPagamento: string; // "Pix" | "Dinheiro" | "Boleto" | "Débito" | cardId
-  cardId?: string; // se forma = cartão
+  formaPagamento: string;
+  cardId?: string;
   parcelas?: number;
   proxMes?: boolean;
+  /** Gerada por recorrência (id da regra). */
+  recurrenceId?: string;
+}
+
+/** Regra de lançamento recorrente — repete todo mês. */
+export interface Recurrence {
+  id: string;
+  ativo: boolean;
+  tipo: "entrada" | "saida";
+  categoriaId: string;
+  descricao: string;
+  valor: number;
+  diaDoMes: number; // 1-28
+  formaPagamento: string;
+  cardId?: string;
+  /** Lista de meses em que já foi aplicada. */
+  aplicadoEm: MonthKey[];
+}
+
+/** Meta de longo prazo (independente do mês). */
+export interface Goal {
+  id: string;
+  nome: string;
+  alvo: number;
+  guardado: number;
+  prazo?: string;
+  cor?: string;
+  descricao?: string;
 }
 
 export interface MonthData {
-  entradas: EstimateRow[]; // categorias de entrada com estimado
+  entradas: EstimateRow[];
   essenciais: EstimateRow[];
   naoEssenciais: EstimateRow[];
-  invoices: CardInvoice[]; // valorPago por cartão neste mês
+  invoices: CardInvoice[];
   debts: Debt[];
   contributions: Contribution[];
   transactions: Transaction[];
@@ -92,4 +135,6 @@ export interface FinanceState {
   cartoes: Card[];
   ano: number;
   meses: Record<MonthKey, MonthData>;
+  recorrencias: Recurrence[];
+  metas: Goal[];
 }
