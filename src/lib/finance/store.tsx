@@ -363,12 +363,113 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           };
         }),
 
+      // Recorrências
+      addRecurrence: (r) =>
+        _setState((s) => ({
+          ...s,
+          recorrencias: [...s.recorrencias, { ...r, id: uid(), aplicadoEm: [] }],
+        })),
+      updateRecurrence: (id, patch) =>
+        _setState((s) => ({
+          ...s,
+          recorrencias: s.recorrencias.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+        })),
+      removeRecurrence: (id) =>
+        _setState((s) => ({
+          ...s,
+          recorrencias: s.recorrencias.filter((r) => r.id !== id),
+          // Remove transações geradas pela regra
+          meses: Object.fromEntries(
+            Object.entries(s.meses).map(([k, md]) => [
+              k,
+              { ...md, transactions: md.transactions.filter((t) => t.recurrenceId !== id) },
+            ]),
+          ) as Record<MonthKey, MonthData>,
+        })),
+      applyRecurrences: (mes) => {
+        let count = 0;
+        _setState((s) => {
+          const monthIdx = MONTHS.findIndex((m) => m.key === mes);
+          const mm = String(monthIdx + 1).padStart(2, "0");
+          const md = s.meses[mes];
+          const novas: Transaction[] = [];
+          const updatedRec = s.recorrencias.map((r) => {
+            if (!r.ativo) return r;
+            if (r.aplicadoEm.includes(mes)) return r;
+            const dia = Math.min(Math.max(r.diaDoMes || 1, 1), 28);
+            const dd = String(dia).padStart(2, "0");
+            novas.push({
+              id: uid(),
+              data: `${s.ano}-${mm}-${dd}`,
+              tipo: r.tipo,
+              categoriaId: r.categoriaId,
+              descricao: r.descricao,
+              valor: r.valor,
+              formaPagamento: r.formaPagamento,
+              cardId: r.cardId,
+              recurrenceId: r.id,
+            });
+            count++;
+            return { ...r, aplicadoEm: [...r.aplicadoEm, mes] };
+          });
+          if (count === 0) return s;
+          return {
+            ...s,
+            recorrencias: updatedRec,
+            meses: {
+              ...s.meses,
+              [mes]: { ...md, transactions: [...novas, ...md.transactions] },
+            },
+          };
+        });
+        return count;
+      },
+
+      // Metas
+      addGoal: (g) =>
+        _setState((s) => ({ ...s, metas: [...s.metas, { ...g, id: uid() }] })),
+      updateGoal: (id, patch) =>
+        _setState((s) => ({
+          ...s,
+          metas: s.metas.map((g) => (g.id === id ? { ...g, ...patch } : g)),
+        })),
+      removeGoal: (id) =>
+        _setState((s) => ({ ...s, metas: s.metas.filter((g) => g.id !== id) })),
+
+      // Copia estimados do mês anterior
+      copyPlanFromPreviousMonth: (mes) => {
+        let ok = false;
+        _setState((s) => {
+          const idx = MONTHS.findIndex((m) => m.key === mes);
+          if (idx <= 0) return s;
+          const prev = MONTHS[idx - 1].key;
+          const prevMd = s.meses[prev];
+          const md = s.meses[mes];
+          ok = true;
+          return {
+            ...s,
+            meses: {
+              ...s.meses,
+              [mes]: {
+                ...md,
+                entradas: prevMd.entradas.map((r) => ({ ...r })),
+                essenciais: prevMd.essenciais.map((r) => ({ ...r })),
+                naoEssenciais: prevMd.naoEssenciais.map((r) => ({ ...r })),
+              },
+            },
+          };
+        });
+        return ok;
+      },
+
       resetAll: () => _setState(defaultState()),
       exportJSON: () => JSON.stringify(state, null, 2),
       importJSON: (raw) => {
         try {
           const parsed = JSON.parse(raw) as FinanceState;
           if (!parsed.categorias || !parsed.meses) return false;
+          if (!parsed.recorrencias) parsed.recorrencias = [];
+          if (!parsed.metas) parsed.metas = [];
           _setState(parsed);
           return true;
         } catch {
