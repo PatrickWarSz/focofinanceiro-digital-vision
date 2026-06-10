@@ -4,10 +4,15 @@ import {
   CalendarDays,
   Settings,
   Wallet,
+  Repeat,
+  Target,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
+import { useDarkMode } from "@/hooks/useDarkMode";
 
 function NavLink({
   to,
@@ -39,12 +44,12 @@ function NavLink({
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { dark, toggle } = useDarkMode();
   return (
     <div className="min-h-screen bg-surface">
       <div className="mx-auto flex max-w-[1400px]">
-        {/* Sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border bg-sidebar px-3 py-5 md:flex">
-          <div className="px-2 pb-5">
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex">
+          <div className="flex items-center justify-between px-2 pb-5">
             <Link to="/" className="flex items-center gap-2">
               <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
                 <Wallet className="size-4" />
@@ -56,11 +61,25 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </div>
               </div>
             </Link>
+            <button
+              onClick={toggle}
+              aria-label="Alternar tema"
+              className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+              title={dark ? "Modo claro" : "Modo escuro"}
+            >
+              {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+            </button>
           </div>
 
           <nav className="flex flex-col gap-0.5">
             <NavLink to="/" icon={LayoutDashboard} exact>
               Relatório anual
+            </NavLink>
+            <NavLink to="/metas" icon={Target}>
+              Metas
+            </NavLink>
+            <NavLink to="/recorrencias" icon={Repeat}>
+              Recorrências
             </NavLink>
             <NavLink to="/configuracoes" icon={Settings}>
               Configurações
@@ -83,7 +102,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        {/* Main */}
         <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>
     </div>
