@@ -16,6 +16,8 @@ import type {
   Transaction,
   Debt,
   Contribution,
+  Recurrence,
+  Goal,
 } from "./types";
 import { MONTHS } from "./types";
 import { uid } from "./format";
@@ -65,6 +67,8 @@ function defaultState(): FinanceState {
     cartoes: [],
     ano: new Date().getFullYear(),
     meses,
+    recorrencias: [],
+    metas: [],
   };
 }
 
@@ -74,10 +78,12 @@ function load(): FinanceState {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw) as FinanceState;
-    // Hidrata meses faltantes
     for (const m of MONTHS) {
       if (!parsed.meses[m.key]) parsed.meses[m.key] = emptyMonth();
     }
+    // Migração: garante campos novos
+    if (!parsed.recorrencias) parsed.recorrencias = [];
+    if (!parsed.metas) parsed.metas = [];
     return parsed;
   } catch {
     return defaultState();
