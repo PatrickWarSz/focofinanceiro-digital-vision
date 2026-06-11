@@ -152,6 +152,12 @@ interface Ctx {
   updateGoal: (id: string, patch: Partial<Goal>) => void;
   removeGoal: (id: string) => void;
 
+  // Bola de Neve (Snowball)
+  addSnowball: (d: Omit<SnowballDebt, "id" | "pagamentos">) => void;
+  updateSnowball: (id: string, patch: Partial<SnowballDebt>) => void;
+  removeSnowball: (id: string) => void;
+  setSnowballPagamento: (id: string, periodo: string, valor: number) => void;
+
   // Plano
   copyPlanFromPreviousMonth: (mes: MonthKey) => boolean;
 
