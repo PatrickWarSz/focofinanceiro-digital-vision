@@ -510,6 +510,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (!parsed.categorias || !parsed.meses) return false;
           if (!parsed.recorrencias) parsed.recorrencias = [];
           if (!parsed.metas) parsed.metas = [];
+          if (!parsed.snowball) parsed.snowball = [];
           _setState(parsed);
           return true;
         } catch {
