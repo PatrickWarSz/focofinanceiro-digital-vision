@@ -86,6 +86,7 @@ function load(): FinanceState {
     // Migração: garante campos novos
     if (!parsed.recorrencias) parsed.recorrencias = [];
     if (!parsed.metas) parsed.metas = [];
+    if (!parsed.snowball) parsed.snowball = [];
     return parsed;
   } catch {
     return defaultState();
