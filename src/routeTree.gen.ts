@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as RecorrenciasRouteImport } from './routes/recorrencias'
 import { Route as MetasRouteImport } from './routes/metas'
+import { Route as DividasRouteImport } from './routes/dividas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
@@ -23,6 +24,11 @@ const RecorrenciasRoute = RecorrenciasRouteImport.update({
 const MetasRoute = MetasRouteImport.update({
   id: '/metas',
   path: '/metas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DividasRoute = DividasRouteImport.update({
+  id: '/dividas',
+  path: '/dividas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -44,6 +50,7 @@ const MesMesRoute = MesMesRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/dividas': typeof DividasRoute
   '/metas': typeof MetasRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/mes/$mes': typeof MesMesRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/dividas': typeof DividasRoute
   '/metas': typeof MetasRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/mes/$mes': typeof MesMesRoute
@@ -59,19 +67,33 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/dividas': typeof DividasRoute
   '/metas': typeof MetasRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/configuracoes' | '/metas' | '/recorrencias' | '/mes/$mes'
+  fullPaths:
+    | '/'
+    | '/configuracoes'
+    | '/dividas'
+    | '/metas'
+    | '/recorrencias'
+    | '/mes/$mes'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/configuracoes' | '/metas' | '/recorrencias' | '/mes/$mes'
+  to:
+    | '/'
+    | '/configuracoes'
+    | '/dividas'
+    | '/metas'
+    | '/recorrencias'
+    | '/mes/$mes'
   id:
     | '__root__'
     | '/'
     | '/configuracoes'
+    | '/dividas'
     | '/metas'
     | '/recorrencias'
     | '/mes/$mes'
@@ -80,6 +102,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
+  DividasRoute: typeof DividasRoute
   MetasRoute: typeof MetasRoute
   RecorrenciasRoute: typeof RecorrenciasRoute
   MesMesRoute: typeof MesMesRoute
@@ -99,6 +122,13 @@ declare module '@tanstack/react-router' {
       path: '/metas'
       fullPath: '/metas'
       preLoaderRoute: typeof MetasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dividas': {
+      id: '/dividas'
+      path: '/dividas'
+      fullPath: '/dividas'
+      preLoaderRoute: typeof DividasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -128,6 +158,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
+  DividasRoute: DividasRoute,
   MetasRoute: MetasRoute,
   RecorrenciasRoute: RecorrenciasRoute,
   MesMesRoute: MesMesRoute,

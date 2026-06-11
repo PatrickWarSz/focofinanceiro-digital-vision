@@ -8,6 +8,7 @@ import {
   Target,
   Moon,
   Sun,
+  Snowflake,
 } from "lucide-react";
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -77,6 +78,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
             <NavLink to="/metas" icon={Target}>
               Metas
+            </NavLink>
+            <NavLink to="/dividas" icon={Snowflake}>
+              Bola de Neve
             </NavLink>
             <NavLink to="/recorrencias" icon={Repeat}>
               Recorrências

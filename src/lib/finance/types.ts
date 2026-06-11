@@ -137,4 +137,23 @@ export interface FinanceState {
   meses: Record<MonthKey, MonthData>;
   recorrencias: Recurrence[];
   metas: Goal[];
+  snowball: SnowballDebt[];
 }
+
+/**
+ * Dívida no método "Bola de Neve" — entidade global (não por mês).
+ * O usuário marca cada mês como pago; o app calcula progresso e meses restantes.
+ */
+export interface SnowballDebt {
+  id: string;
+  nome: string;
+  valorInicial: number;
+  valorAtual: number;
+  minMensal: number;
+  dataInicio?: string; // ISO yyyy-mm-dd
+  /** Pagamentos por mês: chave "YYYY-MM" → valor pago. */
+  pagamentos: Record<string, number>;
+  cor?: string;
+  notas?: string;
+}
+

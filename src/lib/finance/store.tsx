@@ -18,6 +18,7 @@ import type {
   Contribution,
   Recurrence,
   Goal,
+  SnowballDebt,
 } from "./types";
 import { MONTHS } from "./types";
 import { uid } from "./format";
@@ -69,6 +70,7 @@ function defaultState(): FinanceState {
     meses,
     recorrencias: [],
     metas: [],
+    snowball: [],
   };
 }
 
@@ -84,6 +86,7 @@ function load(): FinanceState {
     // Migração: garante campos novos
     if (!parsed.recorrencias) parsed.recorrencias = [];
     if (!parsed.metas) parsed.metas = [];
+    if (!parsed.snowball) parsed.snowball = [];
     return parsed;
   } catch {
     return defaultState();
@@ -148,6 +151,12 @@ interface Ctx {
   addGoal: (g: Omit<Goal, "id">) => void;
   updateGoal: (id: string, patch: Partial<Goal>) => void;
   removeGoal: (id: string) => void;
+
+  // Bola de Neve (Snowball)
+  addSnowball: (d: Omit<SnowballDebt, "id" | "pagamentos">) => void;
+  updateSnowball: (id: string, patch: Partial<SnowballDebt>) => void;
+  removeSnowball: (id: string) => void;
+  setSnowballPagamento: (id: string, periodo: string, valor: number) => void;
 
   // Plano
   copyPlanFromPreviousMonth: (mes: MonthKey) => boolean;
@@ -436,6 +445,37 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       removeGoal: (id) =>
         _setState((s) => ({ ...s, metas: s.metas.filter((g) => g.id !== id) })),
 
+      // Bola de Neve
+      addSnowball: (d) =>
+        _setState((s) => ({
+          ...s,
+          snowball: [...s.snowball, { ...d, id: uid(), pagamentos: {} }],
+        })),
+      updateSnowball: (id, patch) =>
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+        })),
+      removeSnowball: (id) =>
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.filter((d) => d.id !== id),
+        })),
+      setSnowballPagamento: (id, periodo, valor) =>
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) => {
+            if (d.id !== id) return d;
+            const pagamentos = { ...d.pagamentos };
+            if (valor > 0) pagamentos[periodo] = valor;
+            else delete pagamentos[periodo];
+            // Recalcula valorAtual: inicial - total pago
+            const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
+            const valorAtual = Math.max(0, d.valorInicial - totalPago);
+            return { ...d, pagamentos, valorAtual };
+          }),
+        })),
+
       // Copia estimados do mês anterior
       copyPlanFromPreviousMonth: (mes) => {
         let ok = false;
@@ -470,6 +510,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (!parsed.categorias || !parsed.meses) return false;
           if (!parsed.recorrencias) parsed.recorrencias = [];
           if (!parsed.metas) parsed.metas = [];
+          if (!parsed.snowball) parsed.snowball = [];
           _setState(parsed);
           return true;
         } catch {
