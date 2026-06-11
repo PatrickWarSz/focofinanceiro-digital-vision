@@ -18,6 +18,7 @@ import type {
   Contribution,
   Recurrence,
   Goal,
+  SnowballDebt,
 } from "./types";
 import { MONTHS } from "./types";
 import { uid } from "./format";
