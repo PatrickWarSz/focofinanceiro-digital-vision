@@ -445,6 +445,37 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       removeGoal: (id) =>
         _setState((s) => ({ ...s, metas: s.metas.filter((g) => g.id !== id) })),
 
+      // Bola de Neve
+      addSnowball: (d) =>
+        _setState((s) => ({
+          ...s,
+          snowball: [...s.snowball, { ...d, id: uid(), pagamentos: {} }],
+        })),
+      updateSnowball: (id, patch) =>
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+        })),
+      removeSnowball: (id) =>
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.filter((d) => d.id !== id),
+        })),
+      setSnowballPagamento: (id, periodo, valor) =>
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) => {
+            if (d.id !== id) return d;
+            const pagamentos = { ...d.pagamentos };
+            if (valor > 0) pagamentos[periodo] = valor;
+            else delete pagamentos[periodo];
+            // Recalcula valorAtual: inicial - total pago
+            const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
+            const valorAtual = Math.max(0, d.valorInicial - totalPago);
+            return { ...d, pagamentos, valorAtual };
+          }),
+        })),
+
       // Copia estimados do mês anterior
       copyPlanFromPreviousMonth: (mes) => {
         let ok = false;
