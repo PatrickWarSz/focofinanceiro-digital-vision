@@ -687,7 +687,7 @@ function OnboardingCard() {
 
 function MonthPage() {
   const { mes } = Route.useParams() as { mes: MonthKey };
-  const { state } = useFinance();
+  const { state, copyPlanFromPreviousMonth, applyRecurrences } = useFinance();
   const s = monthSummary(state, mes);
   const md = state.meses[mes];
   const label = MONTHS.find((m) => m.key === mes)?.label ?? mes;
