@@ -70,6 +70,7 @@ function defaultState(): FinanceState {
     meses,
     recorrencias: [],
     metas: [],
+    snowball: [],
   };
 }
 
