@@ -20,7 +20,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowRight, Settings } from "lucide-react";
+import { ArrowRight, Settings, Sparkles } from "lucide-react";
+import { AiInsights } from "@/components/finance/AiInsights";
 
 export const Route = createFileRoute("/")({
   head: () => ({
