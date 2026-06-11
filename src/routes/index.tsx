@@ -108,6 +108,19 @@ function DashboardPage() {
         <Stat label="Contribuições" value={totalContrib} tone="positive" />
       </div>
 
+      <Section
+        title="Insights de IA"
+        description="Diagnóstico do mês, alertas e próximas ações sugeridas pela IA da Lovable."
+        className="mt-6"
+        action={
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+            <Sparkles className="size-3" /> beta
+          </span>
+        }
+      >
+        <AiInsights />
+      </Section>
+
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Section
           title="Entradas vs Saídas"
