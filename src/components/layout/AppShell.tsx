@@ -9,11 +9,13 @@ import {
   Moon,
   Sun,
   Snowflake,
+  Sparkles,
 } from "lucide-react";
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
 import { useDarkMode } from "@/hooks/useDarkMode";
+import { Onboarding } from "@/components/finance/Onboarding";
 
 function NavLink({
   to,
@@ -76,6 +78,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink to="/" icon={LayoutDashboard} exact>
               Relatório anual
             </NavLink>
+            <Link
+              to="/coach"
+              className={cn(
+                "group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-all",
+                "bg-gradient-to-r from-primary/10 via-primary/5 to-transparent text-foreground hover:from-primary/15 hover:via-primary/8",
+              )}
+            >
+              <Sparkles className="size-4 shrink-0 text-primary" />
+              <span className="font-medium">Coach IA</span>
+              <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-primary">
+                novo
+              </span>
+            </Link>
             <NavLink to="/metas" icon={Target}>
               Metas
             </NavLink>
@@ -108,6 +123,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
       </div>
+      <Onboarding />
     </div>
   );
 }

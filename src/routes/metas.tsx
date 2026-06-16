@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { ColorPicker } from "@/components/finance/ColorPicker";
+import { EmptyState } from "@/components/ui-extra/EmptyState";
 import { formatBRL } from "@/lib/finance/format";
 import { Plus, Trash2, Target, TrendingUp, Calendar } from "lucide-react";
 import { toast } from "sonner";
@@ -164,19 +165,21 @@ function MetasPage() {
       )}
 
       {state.metas.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-card p-12 text-center">
-          <div className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-            <Target className="size-6" />
-          </div>
-          <h3 className="font-display text-lg font-semibold">Nenhuma meta ainda</h3>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Defina objetivos como "Viagem", "Reserva de emergência" ou "Notebook novo" e acompanhe o
-            progresso visualmente.
-          </p>
-          <Button onClick={() => setOpen(true)} className="mt-4 gap-1.5">
-            <Plus className="size-4" /> Criar primeira meta
-          </Button>
-        </div>
+        <EmptyState
+          icon={<Target className="size-7" />}
+          title="Sua primeira meta começa agora"
+          description="Pessoas com metas claras economizam até 3x mais. Defina um objetivo concreto e acompanhe o progresso."
+          hints={[
+            "Reserva de emergência: 3-6 meses dos seus gastos essenciais",
+            "Viagem dos sonhos, troca de carro, curso, casa própria",
+            "Quitar uma dívida grande também conta como meta",
+          ]}
+          action={
+            <Button onClick={() => setOpen(true)} className="gap-1.5">
+              <Plus className="size-4" /> Criar primeira meta
+            </Button>
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {state.metas.map((g) => {
