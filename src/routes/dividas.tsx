@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { ColorPicker } from "@/components/finance/ColorPicker";
+import { EmptyState } from "@/components/ui-extra/EmptyState";
 import { formatBRL } from "@/lib/finance/format";
 import { Plus, Trash2, Snowflake, CheckCircle2, Circle, Trophy } from "lucide-react";
 import { toast } from "sonner";
@@ -177,17 +178,22 @@ function DividasPage() {
 
       {/* Lista */}
       {state.snowball.length === 0 ? (
-        <div className="mt-6 grid place-items-center rounded-md border border-dashed border-border bg-surface p-12 text-center">
-          <Snowflake className="size-8 text-muted-foreground" />
-          <p className="mt-3 text-sm font-medium">Nenhuma dívida cadastrada</p>
-          <p className="mt-1 max-w-md text-xs text-muted-foreground">
-            Cadastre suas dívidas com o nome e o valor atual. O método bola de neve manda pagar
-            primeiro a menor: você quita uma rápido, ganha motivação e usa essa parcela pra atacar
-            a próxima.
-          </p>
-          <Button onClick={() => setShowForm(true)} className="mt-4 gap-1.5">
-            <Plus className="size-4" /> Adicionar primeira dívida
-          </Button>
+        <div className="mt-6">
+          <EmptyState
+            icon={<Snowflake className="size-7" />}
+            title="Vamos transformar suas dívidas em uma bola de neve"
+            description="O método bola de neve é simples e funciona: você quita a menor primeiro, ganha motivação e usa essa parcela pra atacar a próxima."
+            hints={[
+              "Cadastre TODAS as suas dívidas (cartão, empréstimo, parcelas)",
+              "Pague o mínimo de todas + um extra na MENOR",
+              "Cada dívida quitada vira combustível pra próxima",
+            ]}
+            action={
+              <Button onClick={() => setShowForm(true)} className="gap-1.5">
+                <Plus className="size-4" /> Adicionar primeira dívida
+              </Button>
+            }
+          />
         </div>
       ) : (
         <div className="mt-6 space-y-3">
