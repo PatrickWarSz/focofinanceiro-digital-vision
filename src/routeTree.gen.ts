@@ -14,6 +14,7 @@ import { Route as MetasRouteImport } from './routes/metas'
 import { Route as DividasRouteImport } from './routes/dividas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as CoachRouteImport } from './routes/coach'
+import { Route as CalendarioRouteImport } from './routes/calendario'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
 
@@ -42,6 +43,11 @@ const CoachRoute = CoachRouteImport.update({
   path: '/coach',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CalendarioRoute = CalendarioRouteImport.update({
+  id: '/calendario',
+  path: '/calendario',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -55,6 +61,7 @@ const MesMesRoute = MesMesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
@@ -64,6 +71,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
@@ -74,6 +82,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
@@ -85,6 +94,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/calendario'
     | '/coach'
     | '/configuracoes'
     | '/dividas'
@@ -94,6 +104,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/calendario'
     | '/coach'
     | '/configuracoes'
     | '/dividas'
@@ -103,6 +114,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/calendario'
     | '/coach'
     | '/configuracoes'
     | '/dividas'
@@ -113,6 +125,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CalendarioRoute: typeof CalendarioRoute
   CoachRoute: typeof CoachRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   DividasRoute: typeof DividasRoute
@@ -158,6 +171,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CoachRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/calendario': {
+      id: '/calendario'
+      path: '/calendario'
+      fullPath: '/calendario'
+      preLoaderRoute: typeof CalendarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -177,6 +197,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CalendarioRoute: CalendarioRoute,
   CoachRoute: CoachRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   DividasRoute: DividasRoute,
