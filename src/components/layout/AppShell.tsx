@@ -2,6 +2,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import {
   LayoutDashboard,
   CalendarDays,
+  CalendarCheck,
   Settings,
   Wallet,
   Repeat,
@@ -91,6 +92,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 novo
               </span>
             </Link>
+            <NavLink to="/calendario" icon={CalendarCheck}>
+              Calendário
+            </NavLink>
             <NavLink to="/metas" icon={Target}>
               Metas
             </NavLink>
