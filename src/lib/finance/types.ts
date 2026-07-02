@@ -149,6 +149,9 @@ export interface SnowballDebt {
   nome: string;
   valorInicial: number;
   valorAtual: number;
+  /** Prazo total em meses (referência da planilha: "por quantos meses vai pagar"). */
+  prazoMeses: number;
+  /** Parcela mínima mensal (fallback quando não há prazo). */
   minMensal: number;
   dataInicio?: string; // ISO yyyy-mm-dd
   /** Pagamentos por mês: chave "YYYY-MM" → valor pago. */
@@ -156,4 +159,5 @@ export interface SnowballDebt {
   cor?: string;
   notas?: string;
 }
+
 
