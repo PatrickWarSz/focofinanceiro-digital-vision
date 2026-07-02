@@ -87,6 +87,16 @@ function load(): FinanceState {
     if (!parsed.recorrencias) parsed.recorrencias = [];
     if (!parsed.metas) parsed.metas = [];
     if (!parsed.snowball) parsed.snowball = [];
+    // Migração snowball: garante prazoMeses
+    parsed.snowball = parsed.snowball.map((d: any) => ({
+      ...d,
+      prazoMeses: typeof d.prazoMeses === "number" && d.prazoMeses > 0
+        ? d.prazoMeses
+        : d.minMensal > 0 && d.valorInicial > 0
+          ? Math.max(1, Math.ceil(d.valorInicial / d.minMensal))
+          : 12,
+      minMensal: d.minMensal || 0,
+    }));
     return parsed;
   } catch {
     return defaultState();
