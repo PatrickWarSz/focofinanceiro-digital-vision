@@ -11,7 +11,16 @@ import { Progress } from "@/components/ui/progress";
 import { ColorPicker } from "@/components/finance/ColorPicker";
 import { EmptyState } from "@/components/ui-extra/EmptyState";
 import { formatBRL } from "@/lib/finance/format";
-import { Plus, Trash2, Snowflake, CheckCircle2, Circle, Trophy } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Snowflake,
+  CheckCircle2,
+  Circle,
+  Trophy,
+  TrendingDown,
+  Sparkles,
+} from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/dividas")({
@@ -21,7 +30,7 @@ export const Route = createFileRoute("/dividas")({
       {
         name: "description",
         content:
-          "Quite suas dívidas com o método bola de neve: pague primeiro as menores e ganhe ritmo.",
+          "Quite suas dívidas com o método bola de neve: pague primeiro a menor e ganhe ritmo.",
       },
     ],
   }),
@@ -36,11 +45,11 @@ function DividasPage() {
   const [form, setForm] = useState({
     nome: "",
     valorInicial: "",
-    minMensal: "",
+    prazoMeses: "",
     cor: CATEGORY_COLORS[0] as string,
   });
 
-  // Ordenadas: menor saldo primeiro (snowball)
+  // Ordenadas: menor saldo primeiro (snowball). Quitadas por último.
   const ordered = useMemo(
     () =>
       [...state.snowball].sort((a, b) => {
@@ -51,30 +60,44 @@ function DividasPage() {
     [state.snowball],
   );
 
+  // KPIs
   const totalInicial = state.snowball.reduce((a, d) => a + d.valorInicial, 0);
   const totalAtual = state.snowball.reduce((a, d) => a + d.valorAtual, 0);
-  const totalMin = state.snowball.reduce((a, d) => a + d.minMensal, 0);
   const totalPago = totalInicial - totalAtual;
   const progressoGeral = totalInicial > 0 ? totalPago / totalInicial : 0;
   const quitadas = state.snowball.filter((d) => d.valorAtual === 0).length;
 
+  // Parcela liberada = soma das parcelas de dívidas já quitadas (efeito bola de neve)
+  const parcelaLiberada = state.snowball
+    .filter((d) => d.valorAtual === 0)
+    .reduce((a, d) => a + (d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : 0), 0);
+
+  // Foco atual (menor dívida ainda em aberto)
+  const foco = ordered.find((d) => d.valorAtual > 0);
+  const proxima = ordered.filter((d) => d.valorAtual > 0)[1];
+
   const handleAdd = () => {
     const valor = parseFloat(form.valorInicial.replace(",", "."));
-    const min = parseFloat(form.minMensal.replace(",", "."));
+    const prazo = parseInt(form.prazoMeses, 10);
     if (!form.nome.trim() || !valor || valor <= 0) {
-      toast.error("Informe nome e valor inicial.");
+      toast.error("Informe nome e valor inicial da dívida.");
+      return;
+    }
+    if (!prazo || prazo <= 0) {
+      toast.error("Em quantos meses você vai quitar essa dívida?");
       return;
     }
     addSnowball({
       nome: form.nome.trim(),
       valorInicial: valor,
       valorAtual: valor,
-      minMensal: isNaN(min) ? 0 : min,
+      prazoMeses: prazo,
+      minMensal: valor / prazo,
       cor: form.cor,
     });
-    setForm({ nome: "", valorInicial: "", minMensal: "", cor: CATEGORY_COLORS[0] });
+    setForm({ nome: "", valorInicial: "", prazoMeses: "", cor: CATEGORY_COLORS[0] });
     setShowForm(false);
-    toast.success("Dívida adicionada");
+    toast.success("Dívida cadastrada — vamos quitar!");
   };
 
   return (
@@ -82,7 +105,7 @@ function DividasPage() {
       <PageHeader
         eyebrow="Bola de Neve"
         title="Bola de Neve da Dívida"
-        description="Liste suas dívidas, pague primeiro a menor e use o efeito bola de neve pra acelerar a quitação."
+        description="Cadastre cada dívida com valor e prazo. A cada mês pago, seu saldo diminui — e quando quitar uma, a parcela dela vira combustível pra atacar a próxima."
         action={
           <Button onClick={() => setShowForm((v) => !v)} className="gap-1.5">
             <Plus className="size-4" /> Nova dívida
@@ -90,7 +113,7 @@ function DividasPage() {
         }
       />
 
-      {/* KPIs */}
+      {/* KPIs — foco em QUITAR, não acumular */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div className="rounded-md border border-border bg-card p-4">
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
@@ -100,33 +123,51 @@ function DividasPage() {
         </div>
         <div className="rounded-md border border-border bg-card p-4">
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-            Dívida atual
+            Falta quitar
           </div>
           <div className="num mt-1 text-xl font-semibold text-destructive">
             {formatBRL(totalAtual)}
           </div>
         </div>
-        <div className="rounded-md border border-border bg-card p-4">
-          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-            Mínimo mensal
+        <div className="rounded-md border border-emerald-500/30 bg-emerald-500/[0.04] p-4">
+          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-700 dark:text-emerald-400">
+            Já quitado
           </div>
-          <div className="num mt-1 text-xl font-semibold">{formatBRL(totalMin)}</div>
+          <div className="num mt-1 text-xl font-semibold text-emerald-700 dark:text-emerald-400">
+            {formatBRL(totalPago)}
+          </div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            {quitadas} de {state.snowball.length} dívidas
+          </div>
         </div>
         <div className="rounded-md border border-primary/30 bg-primary/[0.04] p-4">
           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-primary">
             Progresso geral
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <div className="num text-xl font-semibold text-primary">
-              {(progressoGeral * 100).toFixed(0)}%
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {quitadas} de {state.snowball.length} quitadas
-            </div>
+          <div className="num mt-1 text-xl font-semibold text-primary">
+            {(progressoGeral * 100).toFixed(0)}%
           </div>
           <Progress value={progressoGeral * 100} className="mt-2 h-1.5" />
         </div>
       </div>
+
+      {/* Efeito bola de neve — parcela liberada */}
+      {parcelaLiberada > 0 && foco && (
+        <div className="mt-4 flex items-center gap-3 rounded-md border border-primary/30 bg-primary/[0.04] p-4">
+          <div className="grid size-10 place-items-center rounded-full bg-primary/15 text-primary">
+            <Sparkles className="size-5" />
+          </div>
+          <div className="flex-1">
+            <div className="text-sm font-semibold">
+              Bola de neve ativa: <span className="num">{formatBRL(parcelaLiberada)}</span>/mês
+              liberados
+            </div>
+            <div className="text-xs text-muted-foreground">
+              Adicione esse valor à parcela de <strong>{foco.nome}</strong> pra quitar mais rápido.
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Form */}
       {showForm && (
@@ -141,7 +182,7 @@ function DividasPage() {
               />
             </div>
             <div>
-              <Label className="mb-1.5 block text-xs">Valor inicial (R$)</Label>
+              <Label className="mb-1.5 block text-xs">Valor total (R$)</Label>
               <Input
                 value={form.valorInicial}
                 onChange={(e) => setForm({ ...form, valorInicial: e.target.value })}
@@ -151,20 +192,32 @@ function DividasPage() {
               />
             </div>
             <div>
-              <Label className="mb-1.5 block text-xs">Parcela mínima (R$)</Label>
+              <Label className="mb-1.5 block text-xs">Quitar em quantos meses?</Label>
               <Input
-                value={form.minMensal}
-                onChange={(e) => setForm({ ...form, minMensal: e.target.value })}
-                placeholder="0,00"
+                value={form.prazoMeses}
+                onChange={(e) => setForm({ ...form, prazoMeses: e.target.value })}
+                placeholder="Ex.: 12"
                 className="num"
-                inputMode="decimal"
+                inputMode="numeric"
               />
             </div>
             <div className="md:col-span-3">
               <Label className="mb-1.5 block text-xs">Cor</Label>
               <ColorPicker value={form.cor} onChange={(c) => setForm({ ...form, cor: c })} />
             </div>
-            <div className="flex items-end gap-2">
+            {form.valorInicial && form.prazoMeses && (
+              <div className="md:col-span-4 rounded-md border border-border bg-surface px-3 py-2 text-xs text-muted-foreground">
+                Parcela estimada:{" "}
+                <strong className="num text-foreground">
+                  {formatBRL(
+                    (parseFloat(form.valorInicial.replace(",", ".")) || 0) /
+                      (parseInt(form.prazoMeses, 10) || 1),
+                  )}
+                </strong>
+                /mês
+              </div>
+            )}
+            <div className="flex items-end gap-2 md:col-span-4">
               <Button onClick={handleAdd} className="gap-1.5">
                 <Plus className="size-4" /> Adicionar
               </Button>
@@ -182,11 +235,12 @@ function DividasPage() {
           <EmptyState
             icon={<Snowflake className="size-7" />}
             title="Vamos transformar suas dívidas em uma bola de neve"
-            description="O método bola de neve é simples e funciona: você quita a menor primeiro, ganha motivação e usa essa parcela pra atacar a próxima."
+            description="O método é simples: você quita a MENOR primeiro, ganha motivação, e usa a parcela dela pra atacar a próxima. Toda dívida quitada acelera a seguinte."
             hints={[
-              "Cadastre TODAS as suas dívidas (cartão, empréstimo, parcelas)",
-              "Pague o mínimo de todas + um extra na MENOR",
-              "Cada dívida quitada vira combustível pra próxima",
+              "Cadastre todas suas dívidas (cartão, empréstimo, financiamento)",
+              "Diga o valor e em quantos meses quer quitar cada uma",
+              "Marque cada mês conforme paga — o saldo diminui automaticamente",
+              "Quando quitar a menor, some a parcela dela na próxima",
             ]}
             action={
               <Button onClick={() => setShowForm(true)} className="gap-1.5">
@@ -197,11 +251,15 @@ function DividasPage() {
         </div>
       ) : (
         <div className="mt-6 space-y-3">
-          {ordered.map((d, i) => {
+          {ordered.map((d) => {
             const pago = d.valorInicial - d.valorAtual;
             const progresso = d.valorInicial > 0 ? pago / d.valorInicial : 0;
-            const isFocus = i === 0 && d.valorAtual > 0;
+            const parcela = d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal;
+            const mesesPagos = Object.values(d.pagamentos).filter((v) => v > 0).length;
+            const mesesRestantes = Math.max(0, d.prazoMeses - mesesPagos);
+            const isFocus = foco?.id === d.id;
             const isDone = d.valorAtual === 0;
+
             return (
               <div
                 key={d.id}
@@ -220,7 +278,7 @@ function DividasPage() {
                     style={{ backgroundColor: d.cor || CATEGORY_COLORS[0] }}
                   />
                   <div className="flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Input
                         value={d.nome}
                         onChange={(e) => updateSnowball(d.id, { nome: e.target.value })}
@@ -237,13 +295,14 @@ function DividasPage() {
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+
+                    <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
                       <div>
                         <div className="text-muted-foreground">Valor inicial</div>
                         <div className="num font-medium">{formatBRL(d.valorInicial)}</div>
                       </div>
                       <div>
-                        <div className="text-muted-foreground">Saldo atual</div>
+                        <div className="text-muted-foreground">Falta quitar</div>
                         <div className="num font-medium text-destructive">
                           {formatBRL(d.valorAtual)}
                         </div>
@@ -255,26 +314,41 @@ function DividasPage() {
                         </div>
                       </div>
                       <div>
-                        <div className="text-muted-foreground">Parcela mín.</div>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          value={d.minMensal || ""}
-                          onChange={(e) =>
-                            updateSnowball(d.id, { minMensal: parseFloat(e.target.value) || 0 })
-                          }
-                          className="num h-7 w-24 px-1.5 text-xs"
-                          placeholder="0,00"
-                        />
+                        <div className="text-muted-foreground">Parcela/mês</div>
+                        <div className="num font-medium">{formatBRL(parcela)}</div>
+                      </div>
+                      <div>
+                        <div className="text-muted-foreground">Prazo</div>
+                        <div className="flex items-baseline gap-1">
+                          <Input
+                            type="number"
+                            min={1}
+                            value={d.prazoMeses || ""}
+                            onChange={(e) => {
+                              const p = parseInt(e.target.value, 10) || 0;
+                              updateSnowball(d.id, {
+                                prazoMeses: p,
+                                minMensal: p > 0 ? d.valorInicial / p : 0,
+                              });
+                            }}
+                            className="num h-7 w-14 px-1.5 text-xs"
+                          />
+                          <span className="text-[10px] text-muted-foreground">meses</span>
+                        </div>
                       </div>
                     </div>
+
                     <Progress value={progresso * 100} className="mt-3 h-1.5" />
-                    <div className="mt-1 flex justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                      <span>{(progresso * 100).toFixed(0)}% quitado</span>
+                    <div className="mt-1 flex flex-wrap justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                       <span>
-                        {d.minMensal > 0 && d.valorAtual > 0
-                          ? `~${Math.ceil(d.valorAtual / d.minMensal)} meses restantes`
-                          : "—"}
+                        {(progresso * 100).toFixed(0)}% quitado · {mesesPagos}/{d.prazoMeses} meses
+                        pagos
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <TrendingDown className="size-3" />
+                        {isDone
+                          ? "Dívida zerada 🎉"
+                          : `${mesesRestantes} ${mesesRestantes === 1 ? "mês restante" : "meses restantes"}`}
                       </span>
                     </div>
                   </div>
@@ -294,45 +368,50 @@ function DividasPage() {
 
                 {/* Pagamentos do ano */}
                 <div className="px-4 py-3">
-                  <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                    Pagamentos {state.ano}
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                      Pagamentos {state.ano} · clique no mês pra marcar como pago
+                    </div>
+                    {isFocus && parcelaLiberada > 0 && (
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
+                        + {formatBRL(parcelaLiberada)} da bola de neve
+                      </span>
+                    )}
                   </div>
                   <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-12">
                     {MONTHS.map((m, idx) => {
                       const key = `${state.ano}-${String(idx + 1).padStart(2, "0")}`;
                       const valor = d.pagamentos[key] || 0;
-                      const pago = valor > 0;
+                      const pagoMes = valor > 0;
                       return (
                         <button
                           key={m.key}
                           onClick={() => {
-                            if (pago) {
+                            if (pagoMes) {
                               setSnowballPagamento(d.id, key, 0);
                             } else {
-                              setSnowballPagamento(d.id, key, d.minMensal || 0);
+                              setSnowballPagamento(d.id, key, parcela);
                             }
                           }}
                           title={
-                            pago
+                            pagoMes
                               ? `${m.label}: ${formatBRL(valor)} — clique para desfazer`
-                              : `${m.label}: marcar como pago`
+                              : `${m.label}: marcar parcela de ${formatBRL(parcela)}`
                           }
                           className={
                             "flex flex-col items-center gap-1 rounded-md border px-1.5 py-2 text-[10px] font-medium transition-colors " +
-                            (pago
+                            (pagoMes
                               ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                               : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground")
                           }
                         >
-                          {pago ? (
+                          {pagoMes ? (
                             <CheckCircle2 className="size-3.5" />
                           ) : (
                             <Circle className="size-3.5" />
                           )}
                           <span className="font-mono uppercase tracking-wider">{m.short}</span>
-                          {pago && (
-                            <span className="num text-[9px]">{formatBRL(valor)}</span>
-                          )}
+                          {pagoMes && <span className="num text-[9px]">{formatBRL(valor)}</span>}
                         </button>
                       );
                     })}
@@ -344,17 +423,43 @@ function DividasPage() {
         </div>
       )}
 
+      {/* Explicação do método */}
       <div className="mt-8 rounded-md border border-border bg-surface p-4">
-        <div className="mb-1 flex items-center gap-2">
+        <div className="mb-2 flex items-center gap-2">
           <Snowflake className="size-4 text-primary" />
-          <span className="text-sm font-semibold">Como funciona o método</span>
+          <span className="text-sm font-semibold">Como funciona o método bola de neve</span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Liste todas as suas dívidas. Pague o mínimo de todas elas. Use cada centavo extra na{" "}
-          <strong className="text-foreground">menor</strong> dívida primeiro. Quando quitar a
-          menor, junte a parcela dela com a próxima — sua "bola de neve" cresce a cada quitação.
-          A IA usa esses dados pra te dar próximos passos.
-        </p>
+        <ol className="space-y-1 text-xs text-muted-foreground">
+          <li>
+            <strong className="text-foreground">1.</strong> Liste TODAS suas dívidas e o prazo pra
+            quitar cada uma.
+          </li>
+          <li>
+            <strong className="text-foreground">2.</strong> Pague a parcela mínima de todas, mas
+            foque energia extra na <strong className="text-foreground">menor</strong>.
+          </li>
+          <li>
+            <strong className="text-foreground">3.</strong> Ao quitar a menor, some a parcela dela
+            à próxima. A bola de neve cresce.
+          </li>
+          <li>
+            <strong className="text-foreground">4.</strong> Repita até zerar todas — cada quitação
+            acelera a seguinte.
+          </li>
+        </ol>
+        {foco && proxima && (
+          <div className="mt-3 rounded border border-primary/20 bg-primary/[0.04] p-2 text-xs">
+            <strong className="text-primary">Seu plano agora:</strong> quite{" "}
+            <strong>{foco.nome}</strong> primeiro. Depois, ataque <strong>{proxima.nome}</strong>{" "}
+            com{" "}
+            <span className="num">
+              {formatBRL(
+                (foco.prazoMeses > 0 ? foco.valorInicial / foco.prazoMeses : 0) + parcelaLiberada,
+              )}
+            </span>
+            /mês.
+          </div>
+        )}
       </div>
     </AppShell>
   );
