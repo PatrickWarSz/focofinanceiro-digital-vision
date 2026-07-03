@@ -47,10 +47,69 @@ function NavLink({
   );
 }
 
+function MobileTopBar({ dark, toggle }: { dark: boolean; toggle: () => void }) {
+  return (
+    <header
+      className="sticky top-0 z-30 flex items-center justify-between border-b border-sidebar-border bg-sidebar/95 px-4 py-3 backdrop-blur md:hidden"
+      style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+    >
+      <Link to="/" className="flex items-center gap-2">
+        <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
+          <Wallet className="size-4" />
+        </div>
+        <div className="text-sm font-semibold tracking-tight">FocoFinanceiro</div>
+      </Link>
+      <button
+        onClick={toggle}
+        aria-label="Alternar tema"
+        className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+      >
+        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      </button>
+    </header>
+  );
+}
+
+function MobileBottomNav() {
+  const { pathname } = useLocation();
+  const items = [
+    { to: "/", icon: LayoutDashboard, label: "Início", exact: true },
+    { to: "/calendario", icon: CalendarCheck, label: "Contas" },
+    { to: "/coach", icon: Sparkles, label: "Coach" },
+    { to: "/metas", icon: Target, label: "Metas" },
+    { to: "/configuracoes", icon: Settings, label: "Mais" },
+  ] as const;
+  return (
+    <nav
+      className="fixed inset-x-0 bottom-0 z-40 flex items-stretch justify-around border-t border-sidebar-border bg-sidebar/95 backdrop-blur md:hidden"
+      style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}
+    >
+      {items.map((it) => {
+        const active = it.exact ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + "/");
+        const Icon = it.icon;
+        return (
+          <Link
+            key={it.to}
+            to={it.to}
+            className={cn(
+              "flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors",
+              active ? "text-primary" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className={cn("size-5", it.to === "/coach" && "text-primary")} />
+            <span>{it.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { dark, toggle } = useDarkMode();
   return (
     <div className="min-h-screen bg-surface">
+      <MobileTopBar dark={dark} toggle={toggle} />
       <div className="mx-auto flex max-w-[1400px]">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex">
           <div className="flex items-center justify-between px-2 pb-5">
@@ -125,9 +184,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-8 md:py-8">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-8">{children}</main>
       </div>
+      <MobileBottomNav />
       <Onboarding />
     </div>
   );
 }
+
