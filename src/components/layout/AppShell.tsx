@@ -87,6 +87,7 @@ function MobileBottomNav() {
       {items.map((it) => {
         const exact = "exact" in it && it.exact;
         const active = exact ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + "/");
+        const Icon = it.icon;
         return (
           <Link
             key={it.to}
