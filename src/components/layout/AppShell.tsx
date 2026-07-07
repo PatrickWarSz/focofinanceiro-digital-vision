@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { Onboarding } from "@/components/finance/Onboarding";
+import { UserMenu } from "@/components/layout/UserMenu";
 
 function NavLink({
   to,
@@ -59,13 +60,16 @@ function MobileTopBar({ dark, toggle }: { dark: boolean; toggle: () => void }) {
         </div>
         <div className="text-sm font-semibold tracking-tight">FocoFinanceiro</div>
       </Link>
-      <button
-        onClick={toggle}
-        aria-label="Alternar tema"
-        className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-      >
-        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          onClick={toggle}
+          aria-label="Alternar tema"
+          className="grid size-8 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+        >
+          {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        </button>
+        <UserMenu compact />
+      </div>
     </header>
   );
 }
@@ -125,14 +129,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </div>
               </div>
             </Link>
-            <button
-              onClick={toggle}
-              aria-label="Alternar tema"
-              className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-              title={dark ? "Modo claro" : "Modo escuro"}
-            >
-              {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={toggle}
+                aria-label="Alternar tema"
+                className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+                title={dark ? "Modo claro" : "Modo escuro"}
+              >
+                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+              </button>
+              <UserMenu />
+            </div>
           </div>
 
           <nav className="flex flex-col gap-0.5">
