@@ -117,30 +117,17 @@ export function AppShell({ children }: { children: ReactNode }) {
       <MobileTopBar dark={dark} toggle={toggle} />
       <div className="mx-auto flex max-w-[1400px]">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex">
-          <div className="flex items-center justify-between px-2 pb-5">
-            <Link to="/" className="flex items-center gap-2">
-              <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
-                <Wallet className="size-4" />
-              </div>
-              <div className="leading-tight">
-                <div className="text-sm font-semibold tracking-tight">FocoFinanceiro</div>
-                <div className="font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
-                  controle &gt; pessoal
-                </div>
-              </div>
-            </Link>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={toggle}
-                aria-label="Alternar tema"
-                className="grid size-7 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
-                title={dark ? "Modo claro" : "Modo escuro"}
-              >
-                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-              </button>
-              <UserMenu />
+          <Link to="/" className="flex items-center gap-2.5 px-2 pb-6">
+            <div className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+              <Wallet className="size-4" />
             </div>
-          </div>
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-sm font-semibold tracking-tight">FocoFinanceiro</div>
+              <div className="truncate font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
+                controle &gt; pessoal
+              </div>
+            </div>
+          </Link>
 
           <nav className="flex flex-col gap-0.5">
             <NavLink to="/" icon={LayoutDashboard} exact>
@@ -192,11 +179,25 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-8">{children}</main>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-1.5 border-b border-border bg-background/80 px-6 backdrop-blur md:flex">
+            <button
+              onClick={toggle}
+              aria-label="Alternar tema"
+              className="grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              title={dark ? "Modo claro" : "Modo escuro"}
+            >
+              {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            </button>
+            <UserMenu />
+          </header>
+          <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-10">{children}</main>
+        </div>
       </div>
       <MobileBottomNav />
       <Onboarding />
     </div>
   );
 }
+
 
