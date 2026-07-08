@@ -46,7 +46,7 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
     const hub =
       (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ??
       "https://auth.vexodev.com.br";
-    window.location.href = `${hub}?app=focofinanceiro&redirect=${encodeURIComponent(
+    window.location.href = `${hub}?app=financeiro&redirect=${encodeURIComponent(
       window.location.origin,
     )}`;
   };

@@ -175,7 +175,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="mt-auto px-2 pt-4 text-[10px] text-muted-foreground">
-            v1 · localStorage
+            v1 · sincronizado
           </div>
         </aside>
 

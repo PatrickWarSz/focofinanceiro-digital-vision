@@ -13,6 +13,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { FinanceProvider } from "@/lib/finance/store";
 import { Toaster } from "@/components/ui/sonner";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 
 function NotFoundComponent() {
   return (
@@ -147,10 +148,12 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <FinanceProvider>
-        <Outlet />
-        <Toaster position="top-right" />
-      </FinanceProvider>
+      <AuthGuard>
+        <FinanceProvider>
+          <Outlet />
+          <Toaster position="top-right" />
+        </FinanceProvider>
+      </AuthGuard>
     </QueryClientProvider>
   );
 }

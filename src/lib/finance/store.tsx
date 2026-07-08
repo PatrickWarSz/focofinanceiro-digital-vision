@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { toast } from "sonner";
 import type {
   Category,
   Card,
@@ -21,9 +22,22 @@ import type {
   SnowballDebt,
 } from "./types";
 import { MONTHS } from "./types";
-import { uid } from "./format";
-
-const STORAGE_KEY = "focofinanceiro:v1";
+import { periodoKey } from "./monthMap";
+import {
+  getMyWorkspaceId,
+  ensureCategoriasSeeded,
+  loadFinanceState,
+  categoriasApi,
+  cartoesApi,
+  mesApi,
+  transacoesApi,
+  dividasApi,
+  contribuicoesApi,
+  recorrenciasApi,
+  metasApi,
+  snowballApi,
+  resetAllCloud,
+} from "./api";
 
 function emptyMonth(): MonthData {
   return {
@@ -38,33 +52,11 @@ function emptyMonth(): MonthData {
   };
 }
 
-function defaultState(): FinanceState {
+function skeletonState(): FinanceState {
   const meses = {} as Record<MonthKey, MonthData>;
   for (const m of MONTHS) meses[m.key] = emptyMonth();
-
-  const cats: Category[] = [
-    { id: uid(), nome: "Salário", grupo: "entrada" },
-    { id: uid(), nome: "Prestação de serviço", grupo: "entrada" },
-    { id: uid(), nome: "Extra", grupo: "entrada" },
-    { id: uid(), nome: "Aluguel", grupo: "essencial" },
-    { id: uid(), nome: "Internet", grupo: "essencial" },
-    { id: uid(), nome: "Mercado", grupo: "essencial" },
-    { id: uid(), nome: "Saúde", grupo: "essencial" },
-    { id: uid(), nome: "Combustível", grupo: "essencial" },
-    { id: uid(), nome: "Streaming", grupo: "nao_essencial" },
-    { id: uid(), nome: "Lazer", grupo: "nao_essencial" },
-    { id: uid(), nome: "Delivery", grupo: "nao_essencial" },
-    { id: uid(), nome: "Compras", grupo: "nao_essencial" },
-    { id: uid(), nome: "Pix", grupo: "pagamento" },
-    { id: uid(), nome: "Dinheiro", grupo: "pagamento" },
-    { id: uid(), nome: "Boleto", grupo: "pagamento" },
-    { id: uid(), nome: "Débito", grupo: "pagamento" },
-    { id: uid(), nome: "Reserva de Emergência", grupo: "contribuicao" },
-    { id: uid(), nome: "Investimentos", grupo: "contribuicao" },
-  ];
-
   return {
-    categorias: cats,
+    categorias: [],
     cartoes: [],
     ano: new Date().getFullYear(),
     meses,
@@ -74,46 +66,26 @@ function defaultState(): FinanceState {
   };
 }
 
-function load(): FinanceState {
-  if (typeof window === "undefined") return defaultState();
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultState();
-    const parsed = JSON.parse(raw) as FinanceState;
-    for (const m of MONTHS) {
-      if (!parsed.meses[m.key]) parsed.meses[m.key] = emptyMonth();
-    }
-    // Migração: garante campos novos
-    if (!parsed.recorrencias) parsed.recorrencias = [];
-    if (!parsed.metas) parsed.metas = [];
-    if (!parsed.snowball) parsed.snowball = [];
-    // Migração snowball: garante prazoMeses
-    parsed.snowball = parsed.snowball.map((d: any) => ({
-      ...d,
-      prazoMeses: typeof d.prazoMeses === "number" && d.prazoMeses > 0
-        ? d.prazoMeses
-        : d.minMensal > 0 && d.valorInicial > 0
-          ? Math.max(1, Math.ceil(d.valorInicial / d.minMensal))
-          : 12,
-      minMensal: d.minMensal || 0,
-    }));
-    return parsed;
-  } catch {
-    return defaultState();
-  }
-}
-
-function save(state: FinanceState) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    /* ignore quota */
-  }
+/** Roda uma escrita no Supabase em background; nunca deixa a UI travada ou quebrada. */
+function sync(promise: PromiseLike<{ error: unknown } | unknown>, label: string) {
+  Promise.resolve(promise)
+    .then((res) => {
+      const err = (res as { error?: unknown })?.error;
+      if (err) {
+        console.error(`[finance/sync] ${label}`, err);
+        toast.error("Não foi possível salvar. Verifique sua conexão.");
+      }
+    })
+    .catch((err) => {
+      console.error(`[finance/sync] ${label}`, err);
+      toast.error("Não foi possível salvar. Verifique sua conexão.");
+    });
 }
 
 interface Ctx {
   state: FinanceState;
   setState: (updater: (s: FinanceState) => FinanceState) => void;
+  loading: boolean;
 
   // Categorias
   addCategoria: (nome: string, grupo: Category["grupo"]) => void;
@@ -179,18 +151,30 @@ interface Ctx {
 const FinanceContext = createContext<Ctx | null>(null);
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
-  const [state, _setState] = useState<FinanceState>(() => load());
-  const [hydrated, setHydrated] = useState(false);
+  const [state, _setState] = useState<FinanceState>(() => skeletonState());
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // re-load from localStorage on client after SSR
-    _setState(load());
-    setHydrated(true);
+    let cancelled = false;
+    (async () => {
+      const workspaceId = await getMyWorkspaceId();
+      if (!workspaceId) {
+        // Sem workspace = sem assinatura do módulo (RLS bloqueia tudo).
+        // A tela de bloqueio/onboarding é responsabilidade do AuthGuard do SSO.
+        if (!cancelled) setLoading(false);
+        return;
+      }
+      await ensureCategoriasSeeded(workspaceId);
+      const loaded = await loadFinanceState(new Date().getFullYear());
+      if (!cancelled) {
+        _setState(loaded);
+        setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  useEffect(() => {
-    if (hydrated) save(state);
-  }, [state, hydrated]);
 
   const setState: Ctx["setState"] = useCallback((updater) => {
     _setState((s) => updater(s));
@@ -201,56 +185,64 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       ...s,
       meses: { ...s.meses, [mes]: { ...s.meses[mes], ...patch } },
     }));
-  }, []);
+    if ("notas" in patch) sync(mesApi.setNotas(state.ano, mes, patch.notas ?? ""), "patchMonth.notas");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.ano]);
 
   const value: Ctx = useMemo(
     () => ({
       state,
       setState,
+      loading,
 
-      addCategoria: (nome, grupo) =>
-        _setState((s) => ({
-          ...s,
-          categorias: [...s.categorias, { id: uid(), nome, grupo }],
-        })),
-      updateCategoria: (id, patch) =>
+      // ---------------- Categorias ----------------
+      addCategoria: (nome, grupo) => {
+        const id = crypto.randomUUID();
+        _setState((s) => ({ ...s, categorias: [...s.categorias, { id, nome, grupo }] }));
+        sync(categoriasApi.insert(id, nome, grupo), "addCategoria");
+      },
+      updateCategoria: (id, patch) => {
         _setState((s) => ({
           ...s,
           categorias: s.categorias.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-        })),
-      removeCategoria: (id) =>
-        _setState((s) => ({
-          ...s,
-          categorias: s.categorias.filter((c) => c.id !== id),
-        })),
+        }));
+        sync(categoriasApi.update(id, patch), "updateCategoria");
+      },
+      removeCategoria: (id) => {
+        _setState((s) => ({ ...s, categorias: s.categorias.filter((c) => c.id !== id) }));
+        sync(categoriasApi.remove(id), "removeCategoria");
+      },
 
-      addCartao: (nome) =>
-        _setState((s) => ({
-          ...s,
-          cartoes: [...s.cartoes, { id: uid(), nome, faturaInicial: {} }],
-        })),
-      updateCartao: (id, patch) =>
+      // ---------------- Cartões ----------------
+      addCartao: (nome) => {
+        const id = crypto.randomUUID();
+        _setState((s) => ({ ...s, cartoes: [...s.cartoes, { id, nome, faturaInicial: {} }] }));
+        sync(cartoesApi.insert(id, nome), "addCartao");
+      },
+      updateCartao: (id, patch) => {
         _setState((s) => ({
           ...s,
           cartoes: s.cartoes.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-        })),
-      removeCartao: (id) =>
-        _setState((s) => ({
-          ...s,
-          cartoes: s.cartoes.filter((c) => c.id !== id),
-        })),
-      setFaturaInicial: (cardId, mes, valor) =>
+        }));
+        if (patch.nome !== undefined) sync(cartoesApi.update(id, { nome: patch.nome }), "updateCartao");
+      },
+      removeCartao: (id) => {
+        _setState((s) => ({ ...s, cartoes: s.cartoes.filter((c) => c.id !== id) }));
+        sync(cartoesApi.remove(id), "removeCartao");
+      },
+      setFaturaInicial: (cardId, mes, valor) => {
         _setState((s) => ({
           ...s,
           cartoes: s.cartoes.map((c) =>
-            c.id === cardId
-              ? { ...c, faturaInicial: { ...c.faturaInicial, [mes]: valor } }
-              : c,
+            c.id === cardId ? { ...c, faturaInicial: { ...c.faturaInicial, [mes]: valor } } : c,
           ),
-        })),
+        }));
+        sync(cartoesApi.setFaturaInicial(cardId, state.ano, mes, valor), "setFaturaInicial");
+      },
 
+      // ---------------- Mês ----------------
       patchMonth,
-      setEstimado: (mes, grupo, categoriaId, estimado) =>
+      setEstimado: (mes, grupo, categoriaId, estimado) => {
         _setState((s) => {
           const md = s.meses[mes];
           const list = md[grupo];
@@ -258,12 +250,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const next = exists
             ? list.map((r) => (r.categoriaId === categoriaId ? { ...r, estimado } : r))
             : [...list, { categoriaId, estimado }];
-          return {
-            ...s,
-            meses: { ...s.meses, [mes]: { ...md, [grupo]: next } },
-          };
-        }),
-      setInvoicePago: (mes, cardId, valor) =>
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, [grupo]: next } } };
+        });
+        sync(mesApi.setEstimado(state.ano, mes, grupo, categoriaId, estimado), "setEstimado");
+      },
+      setInvoicePago: (mes, cardId, valor) => {
         _setState((s) => {
           const md = s.meses[mes];
           const exists = md.invoices.some((i) => i.cardId === cardId);
@@ -271,140 +262,144 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             ? md.invoices.map((i) => (i.cardId === cardId ? { ...i, valorPago: valor } : i))
             : [...md.invoices, { cardId, valorPago: valor }];
           return { ...s, meses: { ...s.meses, [mes]: { ...md, invoices } } };
-        }),
+        });
+        sync(mesApi.setInvoicePago(state.ano, mes, cardId, valor), "setInvoicePago");
+      },
 
-      addTransaction: (mes, t) =>
+      // ---------------- Transações ----------------
+      addTransaction: (mes, t) => {
+        const id = crypto.randomUUID();
+        _setState((s) => {
+          const md = s.meses[mes];
+          return {
+            ...s,
+            meses: { ...s.meses, [mes]: { ...md, transactions: [{ ...t, id }, ...md.transactions] } },
+          };
+        });
+        sync(transacoesApi.insert(id, mes, state.ano, t), "addTransaction");
+      },
+      updateTransaction: (mes, id, patch) => {
         _setState((s) => {
           const md = s.meses[mes];
           return {
             ...s,
             meses: {
               ...s.meses,
-              [mes]: { ...md, transactions: [{ ...t, id: uid() }, ...md.transactions] },
+              [mes]: { ...md, transactions: md.transactions.map((t) => (t.id === id ? { ...t, ...patch } : t)) },
             },
           };
-        }),
-      updateTransaction: (mes, id, patch) =>
+        });
+        const dbPatch: Record<string, unknown> = {};
+        if (patch.tipo !== undefined) dbPatch.tipo = patch.tipo;
+        if (patch.categoriaId !== undefined) dbPatch.categoria_id = patch.categoriaId;
+        if (patch.descricao !== undefined) dbPatch.descricao = patch.descricao;
+        if (patch.valor !== undefined) dbPatch.valor = patch.valor;
+        if (patch.formaPagamento !== undefined) dbPatch.forma_pagamento = patch.formaPagamento;
+        if (patch.cardId !== undefined) dbPatch.card_id = patch.cardId;
+        if (patch.parcelas !== undefined) dbPatch.parcelas = patch.parcelas;
+        if (patch.proxMes !== undefined) dbPatch.prox_mes = patch.proxMes;
+        if (patch.data !== undefined) dbPatch.data = patch.data;
+        sync(transacoesApi.update(id, dbPatch), "updateTransaction");
+      },
+      removeTransaction: (mes, id) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: {
-                ...md,
-                transactions: md.transactions.map((t) =>
-                  t.id === id ? { ...t, ...patch } : t,
-                ),
-              },
-            },
-          };
-        }),
-      removeTransaction: (mes, id) =>
-        _setState((s) => {
-          const md = s.meses[mes];
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: { ...md, transactions: md.transactions.filter((t) => t.id !== id) },
-            },
-          };
-        }),
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, transactions: md.transactions.filter((t) => t.id !== id) } } };
+        });
+        sync(transacoesApi.remove(id), "removeTransaction");
+      },
 
-      addDebt: (mes, d) =>
+      // ---------------- Dívidas ----------------
+      addDebt: (mes, d) => {
+        const id = crypto.randomUUID();
         _setState((s) => {
           const md = s.meses[mes];
-          return {
-            ...s,
-            meses: { ...s.meses, [mes]: { ...md, debts: [...md.debts, { ...d, id: uid() }] } },
-          };
-        }),
-      updateDebt: (mes, id, patch) =>
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, debts: [...md.debts, { ...d, id }] } } };
+        });
+        sync(dividasApi.insert(id, state.ano, mes, d), "addDebt");
+      },
+      updateDebt: (mes, id, patch) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: {
-                ...md,
-                debts: md.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)),
-              },
-            },
-          };
-        }),
-      removeDebt: (mes, id) =>
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, debts: md.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) } } };
+        });
+        const dbPatch: Record<string, unknown> = {};
+        if (patch.nome !== undefined) dbPatch.nome = patch.nome;
+        if (patch.data !== undefined) dbPatch.data = patch.data;
+        if (patch.estimado !== undefined) dbPatch.estimado = patch.estimado;
+        if (patch.valorPago !== undefined) dbPatch.valor_pago = patch.valorPago;
+        sync(dividasApi.update(id, dbPatch), "updateDebt");
+      },
+      removeDebt: (mes, id) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return {
-            ...s,
-            meses: { ...s.meses, [mes]: { ...md, debts: md.debts.filter((d) => d.id !== id) } },
-          };
-        }),
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, debts: md.debts.filter((d) => d.id !== id) } } };
+        });
+        sync(dividasApi.remove(id), "removeDebt");
+      },
 
-      addContribution: (mes, c) =>
+      // ---------------- Contribuições ----------------
+      addContribution: (mes, c) => {
+        const id = crypto.randomUUID();
+        _setState((s) => {
+          const md = s.meses[mes];
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, contributions: [...md.contributions, { ...c, id }] } } };
+        });
+        sync(contribuicoesApi.insert(id, state.ano, mes, c), "addContribution");
+      },
+      updateContribution: (mes, id, patch) => {
         _setState((s) => {
           const md = s.meses[mes];
           return {
             ...s,
-            meses: {
-              ...s.meses,
-              [mes]: { ...md, contributions: [...md.contributions, { ...c, id: uid() }] },
-            },
+            meses: { ...s.meses, [mes]: { ...md, contributions: md.contributions.map((c) => (c.id === id ? { ...c, ...patch } : c)) } },
           };
-        }),
-      updateContribution: (mes, id, patch) =>
+        });
+        const dbPatch: Record<string, unknown> = {};
+        if (patch.categoriaId !== undefined) dbPatch.categoria_id = patch.categoriaId;
+        if (patch.nome !== undefined) dbPatch.nome = patch.nome;
+        if (patch.estimado !== undefined) dbPatch.estimado = patch.estimado;
+        if (patch.valorPosto !== undefined) dbPatch.valor_posto = patch.valorPosto;
+        sync(contribuicoesApi.update(id, dbPatch), "updateContribution");
+      },
+      removeContribution: (mes, id) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: {
-                ...md,
-                contributions: md.contributions.map((c) =>
-                  c.id === id ? { ...c, ...patch } : c,
-                ),
-              },
-            },
-          };
-        }),
-      removeContribution: (mes, id) =>
-        _setState((s) => {
-          const md = s.meses[mes];
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: { ...md, contributions: md.contributions.filter((c) => c.id !== id) },
-            },
-          };
-        }),
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, contributions: md.contributions.filter((c) => c.id !== id) } } };
+        });
+        sync(contribuicoesApi.remove(id), "removeContribution");
+      },
 
-      // Recorrências
-      addRecurrence: (r) =>
-        _setState((s) => ({
-          ...s,
-          recorrencias: [...s.recorrencias, { ...r, id: uid(), aplicadoEm: [] }],
-        })),
-      updateRecurrence: (id, patch) =>
-        _setState((s) => ({
-          ...s,
-          recorrencias: s.recorrencias.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-        })),
-      removeRecurrence: (id) =>
+      // ---------------- Recorrências ----------------
+      addRecurrence: (r) => {
+        const id = crypto.randomUUID();
+        _setState((s) => ({ ...s, recorrencias: [...s.recorrencias, { ...r, id, aplicadoEm: [] }] }));
+        sync(recorrenciasApi.insert(id, r), "addRecurrence");
+      },
+      updateRecurrence: (id, patch) => {
+        _setState((s) => ({ ...s, recorrencias: s.recorrencias.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
+        const dbPatch: Record<string, unknown> = {};
+        if (patch.ativo !== undefined) dbPatch.ativo = patch.ativo;
+        if (patch.tipo !== undefined) dbPatch.tipo = patch.tipo;
+        if (patch.categoriaId !== undefined) dbPatch.categoria_id = patch.categoriaId;
+        if (patch.descricao !== undefined) dbPatch.descricao = patch.descricao;
+        if (patch.valor !== undefined) dbPatch.valor = patch.valor;
+        if (patch.diaDoMes !== undefined) dbPatch.dia_do_mes = patch.diaDoMes;
+        if (patch.formaPagamento !== undefined) dbPatch.forma_pagamento = patch.formaPagamento;
+        if (patch.cardId !== undefined) dbPatch.card_id = patch.cardId;
+        sync(recorrenciasApi.update(id, dbPatch), "updateRecurrence");
+      },
+      removeRecurrence: (id) => {
         _setState((s) => ({
           ...s,
           recorrencias: s.recorrencias.filter((r) => r.id !== id),
-          // Remove transações geradas pela regra
           meses: Object.fromEntries(
-            Object.entries(s.meses).map(([k, md]) => [
-              k,
-              { ...md, transactions: md.transactions.filter((t) => t.recurrenceId !== id) },
-            ]),
+            Object.entries(s.meses).map(([k, md]) => [k, { ...md, transactions: md.transactions.filter((t) => t.recurrenceId !== id) }]),
           ) as Record<MonthKey, MonthData>,
-        })),
+        }));
+        // ON DELETE SET NULL cuida das transações no banco; aqui só removemos a regra.
+        sync(recorrenciasApi.remove(id), "removeRecurrence");
+      },
       applyRecurrences: (mes) => {
         let count = 0;
         _setState((s) => {
@@ -417,8 +412,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             if (r.aplicadoEm.includes(mes)) return r;
             const dia = Math.min(Math.max(r.diaDoMes || 1, 1), 28);
             const dd = String(dia).padStart(2, "0");
-            novas.push({
-              id: uid(),
+            const novaTransacao: Transaction = {
+              id: crypto.randomUUID(),
               data: `${s.ano}-${mm}-${dd}`,
               tipo: r.tipo,
               categoriaId: r.categoriaId,
@@ -427,51 +422,64 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               formaPagamento: r.formaPagamento,
               cardId: r.cardId,
               recurrenceId: r.id,
-            });
+            };
+            novas.push(novaTransacao);
             count++;
-            return { ...r, aplicadoEm: [...r.aplicadoEm, mes] };
+            const novoAplicadoEm = [...r.aplicadoEm, mes];
+            sync(transacoesApi.insert(novaTransacao.id, mes, s.ano, novaTransacao), "applyRecurrences.insert");
+            sync(
+              recorrenciasApi.markApplied(r.id, novoAplicadoEm.map((m) => periodoKey(s.ano, m))),
+              "applyRecurrences.markApplied",
+            );
+            return { ...r, aplicadoEm: novoAplicadoEm };
           });
           if (count === 0) return s;
-          return {
-            ...s,
-            recorrencias: updatedRec,
-            meses: {
-              ...s.meses,
-              [mes]: { ...md, transactions: [...novas, ...md.transactions] },
-            },
-          };
+          return { ...s, recorrencias: updatedRec, meses: { ...s.meses, [mes]: { ...md, transactions: [...novas, ...md.transactions] } } };
         });
         return count;
       },
 
-      // Metas
-      addGoal: (g) =>
-        _setState((s) => ({ ...s, metas: [...s.metas, { ...g, id: uid() }] })),
-      updateGoal: (id, patch) =>
-        _setState((s) => ({
-          ...s,
-          metas: s.metas.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-        })),
-      removeGoal: (id) =>
-        _setState((s) => ({ ...s, metas: s.metas.filter((g) => g.id !== id) })),
+      // ---------------- Metas ----------------
+      addGoal: (g) => {
+        const id = crypto.randomUUID();
+        _setState((s) => ({ ...s, metas: [...s.metas, { ...g, id }] }));
+        sync(metasApi.insert(id, g), "addGoal");
+      },
+      updateGoal: (id, patch) => {
+        _setState((s) => ({ ...s, metas: s.metas.map((g) => (g.id === id ? { ...g, ...patch } : g)) }));
+        sync(metasApi.update(id, patch), "updateGoal");
+      },
+      removeGoal: (id) => {
+        _setState((s) => ({ ...s, metas: s.metas.filter((g) => g.id !== id) }));
+        sync(metasApi.remove(id), "removeGoal");
+      },
 
-      // Bola de Neve
-      addSnowball: (d) =>
-        _setState((s) => ({
-          ...s,
-          snowball: [...s.snowball, { ...d, id: uid(), pagamentos: {} }],
-        })),
-      updateSnowball: (id, patch) =>
-        _setState((s) => ({
-          ...s,
-          snowball: s.snowball.map((d) => (d.id === id ? { ...d, ...patch } : d)),
-        })),
-      removeSnowball: (id) =>
-        _setState((s) => ({
-          ...s,
-          snowball: s.snowball.filter((d) => d.id !== id),
-        })),
-      setSnowballPagamento: (id, periodo, valor) =>
+      // ---------------- Bola de Neve ----------------
+      addSnowball: (d) => {
+        const id = crypto.randomUUID();
+        _setState((s) => ({ ...s, snowball: [...s.snowball, { ...d, id, pagamentos: {} }] }));
+        sync(snowballApi.insert(id, d), "addSnowball");
+      },
+      updateSnowball: (id, patch) => {
+        _setState((s) => ({ ...s, snowball: s.snowball.map((d) => (d.id === id ? { ...d, ...patch } : d)) }));
+        const dbPatch: Record<string, unknown> = {};
+        if (patch.nome !== undefined) dbPatch.nome = patch.nome;
+        if (patch.valorInicial !== undefined) dbPatch.valor_inicial = patch.valorInicial;
+        if (patch.valorAtual !== undefined) dbPatch.valor_atual = patch.valorAtual;
+        if (patch.prazoMeses !== undefined) dbPatch.prazo_meses = patch.prazoMeses;
+        if (patch.minMensal !== undefined) dbPatch.min_mensal = patch.minMensal;
+        if (patch.dataInicio !== undefined) dbPatch.data_inicio = patch.dataInicio;
+        if (patch.cor !== undefined) dbPatch.cor = patch.cor;
+        if (patch.notas !== undefined) dbPatch.notas = patch.notas;
+        sync(snowballApi.update(id, dbPatch), "updateSnowball");
+      },
+      removeSnowball: (id) => {
+        _setState((s) => ({ ...s, snowball: s.snowball.filter((d) => d.id !== id) }));
+        sync(snowballApi.remove(id), "removeSnowball");
+      },
+      setSnowballPagamento: (id, periodo, valor) => {
+        let novosPagamentos: Record<string, number> = {};
+        let novoValorAtual = 0;
         _setState((s) => ({
           ...s,
           snowball: s.snowball.map((d) => {
@@ -479,14 +487,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             const pagamentos = { ...d.pagamentos };
             if (valor > 0) pagamentos[periodo] = valor;
             else delete pagamentos[periodo];
-            // Recalcula valorAtual: inicial - total pago
             const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
             const valorAtual = Math.max(0, d.valorInicial - totalPago);
+            novosPagamentos = pagamentos;
+            novoValorAtual = valorAtual;
             return { ...d, pagamentos, valorAtual };
           }),
-        })),
+        }));
+        sync(snowballApi.setPagamento(id, novosPagamentos, novoValorAtual), "setSnowballPagamento");
+      },
 
-      // Copia estimados do mês anterior
+      // ---------------- Plano ----------------
       copyPlanFromPreviousMonth: (mes) => {
         let ok = false;
         _setState((s) => {
@@ -496,6 +507,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const prevMd = s.meses[prev];
           const md = s.meses[mes];
           ok = true;
+          for (const grupo of ["entradas", "essenciais", "naoEssenciais"] as const) {
+            for (const row of prevMd[grupo]) {
+              sync(mesApi.setEstimado(s.ano, mes, grupo, row.categoriaId, row.estimado), "copyPlanFromPreviousMonth");
+            }
+          }
           return {
             ...s,
             meses: {
@@ -512,23 +528,59 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return ok;
       },
 
-      resetAll: () => _setState(defaultState()),
+      resetAll: () => {
+        _setState(skeletonState());
+        setLoading(true);
+        resetAllCloud()
+          .then(() => loadFinanceState(new Date().getFullYear()))
+          .then((loaded) => {
+            _setState(loaded);
+            setLoading(false);
+          })
+          .catch((err) => {
+            console.error("[finance] resetAll", err);
+            toast.error("Falha ao resetar os dados.");
+            setLoading(false);
+          });
+      },
+
       exportJSON: () => JSON.stringify(state, null, 2),
+
       importJSON: (raw) => {
         try {
           const parsed = JSON.parse(raw) as FinanceState;
           if (!parsed.categorias || !parsed.meses) return false;
-          if (!parsed.recorrencias) parsed.recorrencias = [];
-          if (!parsed.metas) parsed.metas = [];
-          if (!parsed.snowball) parsed.snowball = [];
           _setState(parsed);
+          // Best-effort: reenvia tudo pro Supabase em background.
+          void (async () => {
+            for (const c of parsed.categorias) sync(categoriasApi.insert(c.id, c.nome, c.grupo), "importJSON.categoria");
+            for (const c of parsed.cartoes) {
+              sync(cartoesApi.insert(c.id, c.nome), "importJSON.cartao");
+              for (const [mes, valor] of Object.entries(c.faturaInicial ?? {})) {
+                sync(cartoesApi.setFaturaInicial(c.id, parsed.ano, mes as MonthKey, valor as number), "importJSON.faturaInicial");
+              }
+            }
+            for (const [mes, md] of Object.entries(parsed.meses) as [MonthKey, MonthData][]) {
+              for (const grupo of ["entradas", "essenciais", "naoEssenciais"] as const) {
+                for (const row of md[grupo]) sync(mesApi.setEstimado(parsed.ano, mes, grupo, row.categoriaId, row.estimado), "importJSON.estimado");
+              }
+              for (const inv of md.invoices) sync(mesApi.setInvoicePago(parsed.ano, mes, inv.cardId, inv.valorPago), "importJSON.invoice");
+              for (const t of md.transactions) sync(transacoesApi.insert(t.id, mes, parsed.ano, t), "importJSON.transacao");
+              for (const d of md.debts) sync(dividasApi.insert(d.id, parsed.ano, mes, d), "importJSON.divida");
+              for (const c of md.contributions) sync(contribuicoesApi.insert(c.id, parsed.ano, mes, c), "importJSON.contribuicao");
+              if (md.notas) sync(mesApi.setNotas(parsed.ano, mes, md.notas), "importJSON.notas");
+            }
+            for (const r of parsed.recorrencias) sync(recorrenciasApi.insert(r.id, r), "importJSON.recorrencia");
+            for (const g of parsed.metas) sync(metasApi.insert(g.id, g), "importJSON.meta");
+            for (const d of parsed.snowball) sync(snowballApi.insert(d.id, d), "importJSON.snowball");
+          })();
           return true;
         } catch {
           return false;
         }
       },
     }),
-    [state, setState, patchMonth],
+    [state, setState, patchMonth, loading],
   );
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
@@ -540,7 +592,7 @@ export function useFinance(): Ctx {
   return ctx;
 }
 
-// === Selectors / derivações ===
+// === Selectors / derivações (inalterado — operam 100% em memória) ===
 
 export function monthSummary(state: FinanceState, mes: MonthKey) {
   const md = state.meses[mes];
@@ -552,7 +604,6 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const dividasEstimado = md.debts.reduce((a, b) => a + (b.estimado || 0), 0);
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
-  // Real a partir das movimentações
   const txByCat: Record<string, number> = {};
   let entradaReal = 0;
   let saidaReal = 0;
@@ -577,7 +628,6 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const dividasPagas = md.debts.reduce((a, b) => a + (b.valorPago || 0), 0);
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
-  // Saída estimada total ≈ essencial + naoEss + fatura cartões (estimada) + contribuições - próx mês
   const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {
     const inicial = card.faturaInicial[mes] || 0;
     const novasCompras = md.transactions
