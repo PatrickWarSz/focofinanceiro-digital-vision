@@ -78,16 +78,42 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      {
+        name: "viewport",
+        content:
+          "width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5",
+      },
       { title: "FocoFinanceiro" },
       {
         name: "description",
         content:
           "Controle financeiro pessoal com clareza enterprise: estimado vs real, cartões, dívidas e contribuições mês a mês.",
       },
+      { name: "theme-color", content: "#2563EB" },
+      { name: "application-name", content: "FocoFinanceiro" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      {
+        name: "apple-mobile-web-app-status-bar-style",
+        content: "black-translucent",
+      },
+      { name: "apple-mobile-web-app-title", content: "FocoFin" },
+      { name: "format-detection", content: "telephone=no" },
+      { property: "og:title", content: "FocoFinanceiro" },
+      {
+        property: "og:description",
+        content:
+          "Controle financeiro pessoal com clareza: metas, dívidas, calendário de contas e coach IA.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32.png" },
+      { rel: "icon", type: "image/png", sizes: "192x192", href: "/icon-192.png" },
+      { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
