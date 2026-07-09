@@ -59,7 +59,7 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           O período de teste ou o pagamento do FocoFinanceiro está pendente. Assine por{" "}
-          <strong className="text-foreground">R$ 24,90/mês</strong> pra continuar usando.
+          <strong className="text-foreground">R$ 19,90/mês</strong> pra continuar usando.
         </p>
         {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
         <div className="mt-6 flex flex-col gap-2">

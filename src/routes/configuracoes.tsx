@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Plus, Trash2, Download, Upload, AlertTriangle, CreditCard, ExternalLink } from "lucide-react";
+import { Plus, Trash2, Download, Upload, AlertTriangle, ExternalLink, Check, Sparkles, Shield, Clock, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { formatBRL } from "@/lib/finance/format";
 import {
@@ -301,12 +301,48 @@ function DadosManager() {
   );
 }
 
-const STATUS_LABELS: Record<string, { label: string; className: string }> = {
-  trialing: { label: "Em teste grátis", className: "bg-blue-100 text-blue-700" },
-  active: { label: "Ativa", className: "bg-emerald-100 text-emerald-700" },
-  canceled: { label: "Cancelada", className: "bg-neutral-200 text-neutral-700" },
-  past_due: { label: "Pagamento atrasado", className: "bg-amber-100 text-amber-700" },
-};
+const MONTHLY_PRICE = 19.9;
+
+const FEATURES = [
+  "Lançamentos ilimitados de entradas e saídas",
+  "Planejamento mensal completo (12 meses)",
+  "Cartões de crédito e faturas por mês",
+  "Metas, recorrências e Bola de Neve",
+  "Coach IA e insights financeiros",
+  "Backup em nuvem e exportação JSON",
+];
+
+function StatusBadge({ status }: { status: string }) {
+  if (status === "trialing")
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-800">
+        <Clock className="h-3 w-3" /> Período de teste ativo
+      </span>
+    );
+  if (status === "active")
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700">
+        <Check className="h-3 w-3" /> Assinatura ativa
+      </span>
+    );
+  if (status === "canceled")
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-muted-foreground/30 px-3 py-1 text-xs font-medium text-muted-foreground">
+        <AlertCircle className="h-3 w-3" /> Assinatura cancelada
+      </span>
+    );
+  if (status === "past_due")
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-destructive/10 px-3 py-1 text-xs font-medium text-destructive">
+        <AlertTriangle className="h-3 w-3" /> Pagamento atrasado
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-neutral-200 px-3 py-1 text-xs font-medium text-neutral-700">
+      {status}
+    </span>
+  );
+}
 
 function AssinaturaManager() {
   const [info, setInfo] = useState<WorkspaceInfo | null>(null);
@@ -332,13 +368,10 @@ function AssinaturaManager() {
     return <p className="text-sm text-destructive">Não foi possível carregar sua assinatura.</p>;
   }
 
-  const statusInfo = STATUS_LABELS[info.statusAssinatura] ?? {
-    label: info.statusAssinatura,
-    className: "bg-neutral-200 text-neutral-700",
-  };
   const vencimento = info.dataVencimento
     ? new Date(info.dataVencimento).toLocaleDateString("pt-BR")
     : "—";
+  const isActive = info.statusAssinatura === "active";
   const isCanceled = info.statusAssinatura === "canceled";
 
   const handleAssinar = async () => {
@@ -367,44 +400,98 @@ function AssinaturaManager() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-md border border-border bg-card p-5">
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="space-y-3 p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
-              Plano atual
-            </div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              FocoFinanceiro · R$ 24,90/mês
-            </div>
+            <h3 className="text-xl font-semibold text-foreground">Assinatura</h3>
+            <p className="text-sm text-muted-foreground">Gerencie seu plano do FocoFinanceiro</p>
           </div>
-          <span className={`rounded-full px-3 py-1 text-xs font-medium ${statusInfo.className}`}>
-            {statusInfo.label}
-          </span>
+          <StatusBadge status={info.statusAssinatura} />
         </div>
-        <div className="mt-4 text-sm text-muted-foreground">
-          {isCanceled ? "Acesso válido até" : "Próximo vencimento"}:{" "}
-          <span className="font-medium text-foreground">{vencimento}</span>
+      </div>
+
+      <div className="space-y-6 px-6 pb-6">
+        <div className="grid gap-4 md:grid-cols-2">
+          {/* Card do plano — único, destacado */}
+          <div className="relative flex flex-col rounded-lg border-2 border-primary bg-primary/5 p-5 shadow-[0_0_0_4px_hsl(var(--primary)/0.08)] md:col-span-2 md:max-w-md">
+            <span className="absolute -top-3 left-1/2 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-primary px-3 py-0.5 text-xs font-medium text-primary-foreground shadow">
+              <Sparkles className="h-3 w-3" /> Plano FocoFinanceiro
+            </span>
+            <div className="mb-3">
+              <p className="text-sm font-medium text-primary">Mensal</p>
+              <div className="mt-1 flex items-baseline gap-1">
+                <span className="text-3xl font-bold">{formatBRL(MONTHLY_PRICE)}</span>
+                <span className="text-sm text-muted-foreground">/ mês</span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Cobrança automática via Asaas. Cancele quando quiser.</p>
+            </div>
+            <ul className="mb-5 flex-1 space-y-2 text-sm">
+              {FEATURES.map((f) => (
+                <li key={f} className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{f}</span>
+                </li>
+              ))}
+            </ul>
+            <Button
+              size="lg"
+              className="w-full"
+              onClick={handleAssinar}
+              disabled={busy || isActive}
+            >
+              {isActive
+                ? "Seu plano atual"
+                : busy
+                  ? "Gerando cobrança..."
+                  : "Assinar o FocoFinanceiro"}
+            </Button>
+          </div>
+
+          {/* Status detalhado */}
+          <div className="flex flex-col justify-between rounded-lg border border-border bg-background p-5">
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                Status atual
+              </div>
+              <div className="mt-2 space-y-1 text-sm">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Plano</span>
+                  <span className="font-medium text-foreground">FocoFinanceiro Mensal</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Valor</span>
+                  <span className="font-medium text-foreground">{formatBRL(MONTHLY_PRICE)} / mês</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">
+                    {isCanceled ? "Acesso até" : "Próximo vencimento"}
+                  </span>
+                  <span className="font-medium text-foreground">{vencimento}</span>
+                </div>
+              </div>
+            </div>
+            {info.portalUrl && (
+              <Button variant="outline" asChild className="mt-4 gap-1.5">
+                <a href={info.portalUrl} target="_blank" rel="noreferrer">
+                  <ExternalLink className="size-4" /> Gerenciar cobranças no Asaas
+                </a>
+              </Button>
+            )}
+          </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-2">
-          {info.statusAssinatura !== "active" && (
-            <Button onClick={handleAssinar} disabled={busy} className="gap-1.5">
-              <CreditCard className="size-4" />
-              {busy ? "Gerando cobrança..." : "Assinar agora"}
-            </Button>
-          )}
-          {info.portalUrl && (
-            <Button variant="outline" asChild className="gap-1.5">
-              <a href={info.portalUrl} target="_blank" rel="noreferrer">
-                <ExternalLink className="size-4" /> Gerenciar cobranças no Asaas
-              </a>
-            </Button>
-          )}
-          {info.statusAssinatura === "active" && !confirmCancel && (
+        {/* Rodapé com selo e cancelamento */}
+        <div className="flex flex-col items-start justify-between gap-4 border-t border-border pt-4 sm:flex-row sm:items-center">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Shield className="h-3.5 w-3.5" />
+            <span>Pagamento 100% seguro via Asaas. Cancele quando quiser.</span>
+          </div>
+          {isActive && !confirmCancel && (
             <Button
-              variant="outline"
-              className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               onClick={() => setConfirmCancel(true)}
             >
               Cancelar assinatura
@@ -413,7 +500,7 @@ function AssinaturaManager() {
         </div>
 
         {confirmCancel && (
-          <div className="mt-4 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm">
+          <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm">
             <p className="mb-3 text-foreground">
               Tem certeza? Você continua com acesso até {vencimento}, mas a cobrança seguinte não
               vai acontecer.
