@@ -29,6 +29,8 @@ export interface WorkspaceInfo {
   statusAssinatura: string;
   dataVencimento: string | null;
   modulosAtivos: string[];
+  planoAtual: string;
+  portalUrl: string | null;
 }
 
 export async function getMyWorkspaceInfo(): Promise<WorkspaceInfo | null> {
@@ -36,7 +38,7 @@ export async function getMyWorkspaceInfo(): Promise<WorkspaceInfo | null> {
   if (!workspaceId) return null;
   const { data, error } = await supabase
     .from("workspaces")
-    .select("id, status_assinatura, data_vencimento, modulos_ativos")
+    .select("id, status_assinatura, data_vencimento, modulos_ativos, plano_atual, asaas_portal_url")
     .eq("id", workspaceId)
     .single();
   if (error || !data) {
@@ -48,6 +50,8 @@ export async function getMyWorkspaceInfo(): Promise<WorkspaceInfo | null> {
     statusAssinatura: data.status_assinatura,
     dataVencimento: data.data_vencimento,
     modulosAtivos: data.modulos_ativos ?? [],
+    planoAtual: data.plano_atual,
+    portalUrl: data.asaas_portal_url ?? null,
   };
 }
 
@@ -57,6 +61,20 @@ export async function ensureCategoriasSeeded(workspaceId: string): Promise<void>
   });
   if (error) console.error("[finance/api] ensureCategoriasSeeded", error);
 }
+
+export async function cancelFinanceiroSubscription(workspaceId: string): Promise<void> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) throw new Error("Sessão expirada. Faça login novamente.");
+
+  const { data, error } = await supabase.functions.invoke("asaas-cancel-sub", {
+    body: { workspaceId },
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (error) throw new Error(error.message ?? "Erro ao cancelar assinatura.");
+  if (!data?.success) throw new Error("Não foi possível cancelar a assinatura.");
+}
+
 
 export async function createFinanceiroCheckout(workspaceId: string): Promise<string> {
   const { data: sessionData } = await supabase.auth.getSession();
