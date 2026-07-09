@@ -373,6 +373,7 @@ function AssinaturaManager() {
     : "—";
   const isActive = info.statusAssinatura === "active";
   const isCanceled = info.statusAssinatura === "canceled";
+  const canCancel = info.hasSubscription && !isCanceled;
 
   const handleAssinar = async () => {
     setBusy(true);
@@ -487,7 +488,7 @@ function AssinaturaManager() {
             <Shield className="h-3.5 w-3.5" />
             <span>Pagamento 100% seguro via Asaas. Cancele quando quiser.</span>
           </div>
-          {isActive && !confirmCancel && (
+          {canCancel && !confirmCancel && (
             <Button
               variant="ghost"
               size="sm"

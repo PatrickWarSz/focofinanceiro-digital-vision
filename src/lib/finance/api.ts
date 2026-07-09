@@ -31,6 +31,7 @@ export interface WorkspaceInfo {
   modulosAtivos: string[];
   planoAtual: string;
   portalUrl: string | null;
+  hasSubscription: boolean;
 }
 
 export async function getMyWorkspaceInfo(): Promise<WorkspaceInfo | null> {
@@ -38,7 +39,9 @@ export async function getMyWorkspaceInfo(): Promise<WorkspaceInfo | null> {
   if (!workspaceId) return null;
   const { data, error } = await supabase
     .from("workspaces")
-    .select("id, status_assinatura, data_vencimento, modulos_ativos, plano_atual, asaas_portal_url")
+    .select(
+      "id, status_assinatura, data_vencimento, modulos_ativos, plano_atual, asaas_portal_url, asaas_subscription_id",
+    )
     .eq("id", workspaceId)
     .single();
   if (error || !data) {
@@ -52,6 +55,7 @@ export async function getMyWorkspaceInfo(): Promise<WorkspaceInfo | null> {
     modulosAtivos: data.modulos_ativos ?? [],
     planoAtual: data.plano_atual,
     portalUrl: data.asaas_portal_url ?? null,
+    hasSubscription: !!data.asaas_subscription_id,
   };
 }
 
