@@ -117,6 +117,8 @@ export interface Goal {
   prazo?: string;
   cor?: string;
   descricao?: string;
+  /** Quanto pretende guardar por mês — usado pra projetar em quantos meses bate a meta. */
+  contribuicaoMensal?: number;
 }
 
 export interface MonthData {

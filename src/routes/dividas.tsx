@@ -256,7 +256,15 @@ function DividasPage() {
             const progresso = d.valorInicial > 0 ? pago / d.valorInicial : 0;
             const parcela = d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal;
             const mesesPagos = Object.values(d.pagamentos).filter((v) => v > 0).length;
-            const mesesRestantes = Math.max(0, d.prazoMeses - mesesPagos);
+            // Baseado no SALDO restante ÷ parcela — não na contagem de meses com pagamento.
+            // Isso é o que faz o efeito bola de neve aparecer: pagou mais que a parcela num
+            // mês (com o dinheiro liberado de outra dívida quitada)? Os meses restantes caem
+            // de verdade, em vez de só descontar "1 mês" como antes.
+            const mesesRestantes = parcela > 0 ? Math.ceil(d.valorAtual / parcela) : null;
+            const dataProjetada =
+              mesesRestantes != null && mesesRestantes > 0
+                ? new Date(new Date().setMonth(new Date().getMonth() + mesesRestantes))
+                : null;
             const isFocus = foco?.id === d.id;
             const isDone = d.valorAtual === 0;
 
@@ -348,7 +356,13 @@ function DividasPage() {
                         <TrendingDown className="size-3" />
                         {isDone
                           ? "Dívida zerada 🎉"
-                          : `${mesesRestantes} ${mesesRestantes === 1 ? "mês restante" : "meses restantes"}`}
+                          : mesesRestantes == null
+                            ? "Defina o prazo pra projetar"
+                            : `${mesesRestantes} ${mesesRestantes === 1 ? "mês restante" : "meses restantes"}${
+                                dataProjetada
+                                  ? ` · ~${dataProjetada.toLocaleDateString("pt-BR", { month: "short", year: "numeric" })}`
+                                  : ""
+                              }`}
                       </span>
                     </div>
                   </div>

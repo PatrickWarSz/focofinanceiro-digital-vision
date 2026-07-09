@@ -35,6 +35,7 @@ function MetasPage() {
     prazo: "",
     cor: CATEGORY_COLORS[0] as string,
     descricao: "",
+    contribuicaoMensal: 0,
   });
 
   const totalAlvo = state.metas.reduce((a, b) => a + b.alvo, 0);
@@ -97,8 +98,17 @@ function MetasPage() {
                 prazo: draft.prazo || undefined,
                 cor: draft.cor,
                 descricao: draft.descricao || undefined,
+                contribuicaoMensal: draft.contribuicaoMensal || undefined,
               });
-              setDraft({ nome: "", alvo: 0, guardado: 0, prazo: "", cor: CATEGORY_COLORS[0], descricao: "" });
+              setDraft({
+                nome: "",
+                alvo: 0,
+                guardado: 0,
+                prazo: "",
+                cor: CATEGORY_COLORS[0],
+                descricao: "",
+                contribuicaoMensal: 0,
+              });
               setOpen(false);
               toast.success("Meta criada");
             }}
@@ -130,6 +140,19 @@ function MetasPage() {
                 value={draft.guardado || ""}
                 onChange={(e) => setDraft({ ...draft, guardado: parseFloat(e.target.value) || 0 })}
                 placeholder="0"
+                className="num"
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Contribuição mensal (R$)</Label>
+              <Input
+                type="number"
+                step="0.01"
+                value={draft.contribuicaoMensal || ""}
+                onChange={(e) =>
+                  setDraft({ ...draft, contribuicaoMensal: parseFloat(e.target.value) || 0 })
+                }
+                placeholder="Ex.: 200"
                 className="num"
               />
             </div>
@@ -186,6 +209,12 @@ function MetasPage() {
             const pct = g.alvo > 0 ? Math.min(100, (g.guardado / g.alvo) * 100) : 0;
             const faltam = Math.max(0, g.alvo - g.guardado);
             const done = pct >= 100;
+            const contrib = g.contribuicaoMensal ?? 0;
+            const mesesRestantes = contrib > 0 ? Math.ceil(faltam / contrib) : null;
+            const dataProjetada =
+              mesesRestantes != null
+                ? new Date(new Date().setMonth(new Date().getMonth() + mesesRestantes))
+                : null;
             return (
               <div
                 key={g.id}
@@ -237,17 +266,43 @@ function MetasPage() {
                   </span>
                 </div>
 
+                {!done && (
+                  <div className="mt-2 text-[11px] text-muted-foreground">
+                    {mesesRestantes != null ? (
+                      <>
+                        No ritmo atual (
+                        <span className="num font-medium text-foreground">{formatBRL(contrib)}</span>
+                        /mês), bate a meta em{" "}
+                        <span className="font-medium text-foreground">
+                          {mesesRestantes} {mesesRestantes === 1 ? "mês" : "meses"}
+                        </span>
+                        {dataProjetada && (
+                          <> (~{dataProjetada.toLocaleDateString("pt-BR", { month: "short", year: "numeric" })})</>
+                        )}
+                        .
+                      </>
+                    ) : (
+                      "Defina uma contribuição mensal pra ver quando bate essa meta."
+                    )}
+                  </div>
+                )}
+
                 {g.prazo && (
                   <div className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground">
                     <Calendar className="size-3" />
                     Prazo: {new Date(g.prazo).toLocaleDateString("pt-BR")}
+                    {!done && dataProjetada && dataProjetada > new Date(g.prazo) && (
+                      <span className="ml-1 font-medium text-amber-600 dark:text-amber-400">
+                        · no ritmo atual, vai passar do prazo
+                      </span>
+                    )}
                   </div>
                 )}
 
                 <div className="mt-4 flex items-end gap-2 border-t border-border pt-3">
                   <div className="flex-1">
                     <Label className="mb-1 block text-[10px] uppercase tracking-wider text-muted-foreground">
-                      Atualizar guardado
+                      Guardado
                     </Label>
                     <Input
                       type="number"
@@ -268,6 +323,21 @@ function MetasPage() {
                       step="0.01"
                       value={g.alvo || ""}
                       onChange={(e) => updateGoal(g.id, { alvo: parseFloat(e.target.value) || 0 })}
+                      className="num h-8"
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <Label className="mb-1 block text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Contrib./mês
+                    </Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      value={g.contribuicaoMensal || ""}
+                      onChange={(e) =>
+                        updateGoal(g.id, { contribuicaoMensal: parseFloat(e.target.value) || 0 })
+                      }
+                      placeholder="0"
                       className="num h-8"
                     />
                   </div>

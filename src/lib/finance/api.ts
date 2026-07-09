@@ -210,6 +210,7 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     metas: (metas.data ?? []).map((g) => ({
       id: g.id, nome: g.nome, alvo: Number(g.alvo), guardado: Number(g.guardado),
       prazo: g.prazo ?? undefined, cor: g.cor ?? undefined, descricao: g.descricao ?? undefined,
+      contribuicaoMensal: g.contribuicao_mensal != null ? Number(g.contribuicao_mensal) : undefined,
     })),
     snowball: (snowball.data ?? []).map((d) => ({
       id: d.id, nome: d.nome, valorInicial: Number(d.valor_inicial), valorAtual: Number(d.valor_atual),
@@ -341,10 +342,22 @@ export const recorrenciasApi = {
 // Metas
 // ============================================================================
 export const metasApi = {
-  insert: (id: string, g: { nome: string; alvo: number; guardado: number; prazo?: string; cor?: string; descricao?: string }) =>
+  insert: (
+    id: string,
+    g: {
+      nome: string;
+      alvo: number;
+      guardado: number;
+      prazo?: string;
+      cor?: string;
+      descricao?: string;
+      contribuicaoMensal?: number;
+    },
+  ) =>
     supabase.from("finan_metas").insert({
       id, nome: g.nome, alvo: g.alvo, guardado: g.guardado,
       prazo: g.prazo ?? null, cor: g.cor ?? null, descricao: g.descricao ?? null,
+      contribuicao_mensal: g.contribuicaoMensal ?? null,
     }),
   update: (id: string, patch: Record<string, unknown>) =>
     supabase.from("finan_metas").update(patch).eq("id", id),

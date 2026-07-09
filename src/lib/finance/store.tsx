@@ -447,7 +447,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       },
       updateGoal: (id, patch) => {
         _setState((s) => ({ ...s, metas: s.metas.map((g) => (g.id === id ? { ...g, ...patch } : g)) }));
-        sync(metasApi.update(id, patch), "updateGoal");
+        const dbPatch: Record<string, unknown> = {};
+        if (patch.nome !== undefined) dbPatch.nome = patch.nome;
+        if (patch.alvo !== undefined) dbPatch.alvo = patch.alvo;
+        if (patch.guardado !== undefined) dbPatch.guardado = patch.guardado;
+        if (patch.prazo !== undefined) dbPatch.prazo = patch.prazo;
+        if (patch.cor !== undefined) dbPatch.cor = patch.cor;
+        if (patch.descricao !== undefined) dbPatch.descricao = patch.descricao;
+        if (patch.contribuicaoMensal !== undefined) dbPatch.contribuicao_mensal = patch.contribuicaoMensal;
+        sync(metasApi.update(id, dbPatch), "updateGoal");
       },
       removeGoal: (id) => {
         _setState((s) => ({ ...s, metas: s.metas.filter((g) => g.id !== id) }));
