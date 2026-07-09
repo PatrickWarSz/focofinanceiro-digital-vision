@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { supabase } from "@/lib/supabase";
+import { prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
 
 type UserInfo = { email: string; name: string; initial: string };
 
@@ -42,10 +42,11 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
   if (!supabase || !user) return null;
 
   const handleLogout = async () => {
-    await supabase!.auth.signOut();
+    await supabase!.auth.signOut({ scope: "local" });
     const hub =
       (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ??
       "https://auth.vexodev.com.br";
+    prepareFinanceAuthRedirect();
     window.location.href = `${hub}?app=financeiro&redirect=${encodeURIComponent(
       window.location.origin,
     )}`;
