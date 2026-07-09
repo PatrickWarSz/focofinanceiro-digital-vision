@@ -1,15 +1,24 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Sparkles, AlertTriangle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
-import { getMyWorkspaceInfo, createFinanceiroCheckout, type WorkspaceInfo } from "@/lib/finance/api";
+import {
+  completeFinanceAuthHandoff,
+  prepareFinanceAuthRedirect,
+  supabase,
+} from "@/lib/supabase";
+import { getMyWorkspaceInfo, createFinanceiroCheckout } from "@/lib/finance/api";
 
 const AUTH_HUB_URL =
   (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ?? "https://auth.vexodev.com.br";
 
 function redirectToLogin() {
+  prepareFinanceAuthRedirect();
   window.location.href = `${AUTH_HUB_URL}?app=financeiro&redirect=${encodeURIComponent(
     window.location.origin,
   )}`;
+}
+
+async function signOutFinanceiroOnly() {
+  await supabase?.auth.signOut({ scope: "local" });
 }
 
 type GuardState = "checking" | "no-module" | "expired" | "ok";
@@ -44,7 +53,7 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
   };
 
   const handleLogout = async () => {
-    await supabase?.auth.signOut();
+    await signOutFinanceiroOnly();
     redirectToLogin();
   };
 
@@ -89,7 +98,7 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
  */
 function TrialInviteScreen() {
   const handleLogout = async () => {
-    await supabase?.auth.signOut();
+    await signOutFinanceiroOnly();
     redirectToLogin();
   };
 
@@ -140,6 +149,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     let cancelled = false;
 
     async function check() {
+      const completedHandoff = completeFinanceAuthHandoff();
+      if (completedHandoff) {
+        await supabase!.auth.initialize();
+      }
+
       const { data } = await supabase!.auth.getSession();
       if (!data.session) {
         redirectToLogin();
