@@ -58,6 +58,20 @@ export async function ensureCategoriasSeeded(workspaceId: string): Promise<void>
   if (error) console.error("[finance/api] ensureCategoriasSeeded", error);
 }
 
+export async function createFinanceiroCheckout(workspaceId: string): Promise<string> {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) throw new Error("Sessão expirada. Faça login novamente.");
+
+  const { data, error } = await supabase.functions.invoke("asaas-checkout", {
+    body: { workspaceId, plan: "monthly" },
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (error) throw new Error(error.message ?? "Erro ao gerar cobrança.");
+  if (!data?.invoiceUrl) throw new Error("Não foi possível gerar o link de pagamento.");
+  return data.invoiceUrl as string;
+}
+
 // ============================================================================
 // Load completo do estado de um ano (agrega as 12 tabelas no shape FinanceState)
 // ============================================================================

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Sparkles, AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { getMyWorkspaceInfo } from "@/lib/finance/api";
+import { getMyWorkspaceInfo, createFinanceiroCheckout, type WorkspaceInfo } from "@/lib/finance/api";
 
 const AUTH_HUB_URL =
   (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ?? "https://auth.vexodev.com.br";
@@ -12,12 +12,72 @@ function redirectToLogin() {
   )}`;
 }
 
-type GuardState = "checking" | "no-module" | "ok";
+type GuardState = "checking" | "no-module" | "expired" | "ok";
 
 function FullScreenLoader() {
   return (
     <div className="grid min-h-screen place-items-center bg-background">
       <Loader2 className="size-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
+/**
+ * Kill Switch de verdade: assinatura venceu (trial ou pagamento em atraso).
+ * Só permite regularizar o pagamento aqui — nenhuma rota do app é acessível
+ * até o `data_vencimento` avançar (o que acontece via asaas-webhook).
+ */
+function PaywallScreen({ workspaceId }: { workspaceId: string }) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleCheckout = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const invoiceUrl = await createFinanceiroCheckout(workspaceId);
+      window.location.href = invoiceUrl;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao gerar cobrança.");
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase?.auth.signOut();
+    redirectToLogin();
+  };
+
+  return (
+    <div className="grid min-h-screen place-items-center bg-background px-4">
+      <div className="w-full max-w-md text-center">
+        <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-amber-100 text-amber-700">
+          <AlertTriangle className="size-6" />
+        </div>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+          Sua assinatura precisa ser regularizada
+        </h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          O período de teste ou o pagamento do FocoFinanceiro está pendente. Assine por{" "}
+          <strong className="text-foreground">R$ 24,90/mês</strong> pra continuar usando.
+        </p>
+        {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+        <div className="mt-6 flex flex-col gap-2">
+          <button
+            onClick={handleCheckout}
+            disabled={loading}
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+          >
+            {loading ? "Gerando cobrança..." : "Assinar agora"}
+          </button>
+          <button
+            onClick={handleLogout}
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            Sair
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -69,11 +129,10 @@ function TrialInviteScreen() {
 
 export function AuthGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GuardState>("checking");
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supabase) {
-      // Sem Supabase configurado não tem como validar nada — falha visível,
-      // não uma tela em branco.
       console.error("[AuthGuard] Supabase não configurado.");
       return;
     }
@@ -95,6 +154,16 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         return;
       }
 
+      setWorkspaceId(info.id);
+
+      // Kill Switch: data de vencimento vencida = bloqueia, só libera pagamento.
+      // Status "canceled"/"atrasado" sempre bloqueia; senão, decide pela data.
+      const venceu = info.dataVencimento ? new Date(info.dataVencimento) < new Date() : true;
+      if (venceu || info.statusAssinatura === "canceled") {
+        setState("expired");
+        return;
+      }
+
       setState("ok");
     }
 
@@ -112,5 +181,6 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
   if (state === "checking") return <FullScreenLoader />;
   if (state === "no-module") return <TrialInviteScreen />;
+  if (state === "expired" && workspaceId) return <PaywallScreen workspaceId={workspaceId} />;
   return <>{children}</>;
 }
