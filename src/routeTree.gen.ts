@@ -15,6 +15,7 @@ import { Route as DividasRouteImport } from './routes/dividas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as CoachRouteImport } from './routes/coach'
 import { Route as CalendarioRouteImport } from './routes/calendario'
+import { Route as AnoRouteImport } from './routes/ano'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
 
@@ -48,6 +49,11 @@ const CalendarioRoute = CalendarioRouteImport.update({
   path: '/calendario',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AnoRoute = AnoRouteImport.update({
+  id: '/ano',
+  path: '/ano',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -61,6 +67,7 @@ const MesMesRoute = MesMesRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
@@ -71,6 +78,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
@@ -82,6 +90,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
@@ -94,6 +103,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ano'
     | '/calendario'
     | '/coach'
     | '/configuracoes'
@@ -104,6 +114,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ano'
     | '/calendario'
     | '/coach'
     | '/configuracoes'
@@ -114,6 +125,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/ano'
     | '/calendario'
     | '/coach'
     | '/configuracoes'
@@ -125,6 +137,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AnoRoute: typeof AnoRoute
   CalendarioRoute: typeof CalendarioRoute
   CoachRoute: typeof CoachRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
@@ -178,6 +191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CalendarioRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ano': {
+      id: '/ano'
+      path: '/ano'
+      fullPath: '/ano'
+      preLoaderRoute: typeof AnoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -197,6 +217,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AnoRoute: AnoRoute,
   CalendarioRoute: CalendarioRoute,
   CoachRoute: CoachRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,

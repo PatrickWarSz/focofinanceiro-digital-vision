@@ -1,7 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import {
-  LayoutDashboard,
-  CalendarDays,
   CalendarCheck,
   Settings,
   Wallet,
@@ -11,12 +9,14 @@ import {
   Sun,
   Snowflake,
   Sparkles,
+  Home,
+  BarChart3,
+  Calendar,
 } from "lucide-react";
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
 import { useDarkMode } from "@/hooks/useDarkMode";
-import { Onboarding } from "@/components/finance/Onboarding";
 import { UserMenu } from "@/components/layout/UserMenu";
 
 function NavLink({
@@ -48,13 +48,22 @@ function NavLink({
   );
 }
 
+function GroupLabel({ children }: { children: ReactNode }) {
+  return (
+    <div className="mt-5 mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground/70">
+      {children}
+    </div>
+  );
+}
+
 function MobileTopBar({ dark, toggle }: { dark: boolean; toggle: () => void }) {
+  const mesAtual = MONTHS[new Date().getMonth()].key;
   return (
     <header
       className="sticky top-0 z-30 flex items-center justify-between border-b border-sidebar-border bg-sidebar/95 px-4 py-3 backdrop-blur md:hidden"
       style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
     >
-      <Link to="/" className="flex items-center gap-2">
+      <Link to="/mes/$mes" params={{ mes: mesAtual }} className="flex items-center gap-2">
         <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
           <Wallet className="size-4" />
         </div>
@@ -76,11 +85,12 @@ function MobileTopBar({ dark, toggle }: { dark: boolean; toggle: () => void }) {
 
 function MobileBottomNav() {
   const { pathname } = useLocation();
+  const mesAtual = MONTHS[new Date().getMonth()].key;
   const items = [
-    { to: "/", icon: LayoutDashboard, label: "Início", exact: true },
-    { to: "/calendario", icon: CalendarCheck, label: "Contas" },
-    { to: "/coach", icon: Sparkles, label: "Coach" },
+    { to: "/mes/$mes", params: { mes: mesAtual }, icon: Home, label: "Mês", match: "/mes" },
     { to: "/metas", icon: Target, label: "Metas" },
+    { to: "/coach", icon: Sparkles, label: "Coach" },
+    { to: "/ano", icon: BarChart3, label: "Ano" },
     { to: "/configuracoes", icon: Settings, label: "Mais" },
   ] as const;
   return (
@@ -89,19 +99,23 @@ function MobileBottomNav() {
       style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}
     >
       {items.map((it) => {
-        const exact = "exact" in it && it.exact;
-        const active = exact ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + "/");
+        const match = "match" in it ? it.match : it.to;
+        const active = pathname === match || pathname.startsWith(match + "/");
         const Icon = it.icon;
+        const isCoach = it.to === "/coach";
+        const linkProps = "params" in it
+          ? { to: it.to, params: it.params }
+          : { to: it.to };
         return (
           <Link
-            key={it.to}
-            to={it.to}
+            key={it.label}
+            {...(linkProps as { to: string; params?: Record<string, string> })}
             className={cn(
               "flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-medium transition-colors",
               active ? "text-primary" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className={cn("size-5", it.to === "/coach" && "text-primary")} />
+            <Icon className={cn("size-5", isCoach && !active && "text-primary")} />
             <span>{it.label}</span>
           </Link>
         );
@@ -112,12 +126,14 @@ function MobileBottomNav() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { dark, toggle } = useDarkMode();
+  const mesAtual = MONTHS[new Date().getMonth()].key;
+
   return (
     <div className="min-h-screen bg-surface">
       <MobileTopBar dark={dark} toggle={toggle} />
       <div className="mx-auto flex max-w-[1400px]">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex">
-          <Link to="/" className="flex items-center gap-2.5 px-2 pb-6">
+          <Link to="/mes/$mes" params={{ mes: mesAtual }} className="flex items-center gap-2.5 px-2 pb-4">
             <div className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               <Wallet className="size-4" />
             </div>
@@ -129,10 +145,19 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </Link>
 
-          <nav className="flex flex-col gap-0.5">
-            <NavLink to="/" icon={LayoutDashboard} exact>
-              Relatório anual
-            </NavLink>
+          <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto pr-1">
+            <GroupLabel>Principal</GroupLabel>
+            <Link
+              to="/mes/$mes"
+              params={{ mes: mesAtual }}
+              className={cn(
+                "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors",
+                "text-foreground hover:bg-sidebar-accent/60",
+              )}
+            >
+              <Home className="size-4 shrink-0" />
+              <span className="truncate">Início <span className="ml-1 text-[10px] text-muted-foreground">(mês atual)</span></span>
+            </Link>
             <Link
               to="/coach"
               className={cn(
@@ -146,37 +171,28 @@ export function AppShell({ children }: { children: ReactNode }) {
                 novo
               </span>
             </Link>
-            <NavLink to="/calendario" icon={CalendarCheck}>
-              Calendário
-            </NavLink>
-            <NavLink to="/metas" icon={Target}>
-              Metas
-            </NavLink>
-            <NavLink to="/dividas" icon={Snowflake}>
-              Bola de Neve
-            </NavLink>
-            <NavLink to="/recorrencias" icon={Repeat}>
-              Recorrências
-            </NavLink>
-            <NavLink to="/configuracoes" icon={Settings}>
-              Configurações
-            </NavLink>
+            <NavLink to="/calendario" icon={CalendarCheck}>Calendário</NavLink>
+            <NavLink to="/ano" icon={BarChart3}>Relatório anual</NavLink>
+
+            <GroupLabel>Planejamento</GroupLabel>
+            <NavLink to="/metas" icon={Target}>Metas</NavLink>
+            <NavLink to="/recorrencias" icon={Repeat}>Recorrências</NavLink>
+            <NavLink to="/dividas" icon={Snowflake}>Bola de Neve</NavLink>
+
+            <GroupLabel>Sistema</GroupLabel>
+            <NavLink to="/configuracoes" icon={Settings}>Configurações</NavLink>
+
+            <div className="mt-6 rounded-md border border-dashed border-border/70 bg-surface/60 p-3">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <Calendar className="size-3" /> Navegar mês
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                Use o seletor no topo da tela do mês pra pular entre <strong className="text-foreground">janeiro</strong> e <strong className="text-foreground">dezembro</strong>.
+              </p>
+            </div>
           </nav>
 
-          <div className="mt-6 px-2 pb-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-            Meses
-          </div>
-          <nav className="flex flex-col gap-0.5 overflow-y-auto pb-4">
-            {MONTHS.map((m) => (
-              <NavLink key={m.key} to={`/mes/${m.key}`} icon={CalendarDays}>
-                {m.label}
-              </NavLink>
-            ))}
-          </nav>
-
-          <div className="mt-auto px-2 pt-4 text-[10px] text-muted-foreground">
-            v1 · sincronizado
-          </div>
+          <div className="mt-4 px-2 pt-4 text-[10px] text-muted-foreground">v1 · sincronizado</div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
@@ -195,9 +211,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
       <MobileBottomNav />
-      <Onboarding />
     </div>
   );
 }
-
-
