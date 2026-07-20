@@ -703,32 +703,82 @@ function MonthPage() {
   const hasNoCats = state.categorias.length === 0;
   const hasNoActivity = md.transactions.length === 0 && state.cartoes.length === 0;
 
+  const mesAtualKey = MONTH_KEYS[new Date().getMonth()];
+  const isMesAtual = mes === mesAtualKey;
+  const idxAtual = MONTH_KEYS.indexOf(mesAtualKey);
+  const status: "atual" | "passado" | "futuro" =
+    isMesAtual ? "atual" : idx < idxAtual ? "passado" : "futuro";
+
   return (
     <AppShell>
-      <PageHeader
-        eyebrow={`Mês · ${state.ano}`}
-        title={label}
-        description="KPIs em tempo real, lançamentos rápidos e blocos de planejamento."
-        action={
-          <div className="flex flex-wrap gap-1.5">
+      {/* Cabeçalho do mês — foco em qual mês está aberto */}
+      <div className="mb-6 rounded-xl border border-border bg-card p-4 md:p-5">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-3">
             <Link
               to="/mes/$mes"
               params={{ mes: prev }}
-              className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
+              className="grid size-10 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Mês anterior"
+              title={`Ir para ${MONTHS.find((m) => m.key === prev)?.label}`}
             >
-              <ChevronLeft className="size-3.5" />
-              {MONTHS.find((m) => m.key === prev)?.short}
+              <ChevronLeft className="size-4" />
             </Link>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <select
+                  value={mes}
+                  onChange={(e) => { window.location.assign(`/mes/${e.target.value}`); }}
+                  className="cursor-pointer rounded-md border-0 bg-transparent p-0 pr-6 font-display text-2xl font-semibold tracking-tight text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 md:text-3xl"
+                  aria-label="Selecionar mês"
+                >
+                  {MONTHS.map((m) => (
+                    <option key={m.key} value={m.key}>{m.label}</option>
+                  ))}
+                </select>
+                <span className="font-display text-2xl font-semibold text-muted-foreground md:text-3xl">
+                  {state.ano}
+                </span>
+                <span
+                  className={cn(
+                    "rounded-full px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em]",
+                    status === "atual" && "bg-primary/15 text-primary",
+                    status === "passado" && "bg-muted text-muted-foreground",
+                    status === "futuro" && "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+                  )}
+                >
+                  {status === "atual" ? "Mês atual" : status === "passado" ? "Passado" : "Futuro"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {status === "atual"
+                  ? "Você está registrando o mês corrente."
+                  : status === "passado"
+                    ? "Você está vendo um mês já encerrado."
+                    : "Planejamento antecipado — este mês ainda não chegou."}
+              </p>
+            </div>
             <Link
               to="/mes/$mes"
               params={{ mes: next }}
-              className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
+              className="grid size-10 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Próximo mês"
+              title={`Ir para ${MONTHS.find((m) => m.key === next)?.label}`}
             >
-              {MONTHS.find((m) => m.key === next)?.short}
-              <ChevronRight className="size-3.5" />
+              <ChevronRight className="size-4" />
             </Link>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!isMesAtual && (
+              <Link
+                to="/mes/$mes"
+                params={{ mes: mesAtualKey }}
+                className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2.5 py-2 text-xs font-medium text-primary hover:bg-primary/20"
+              >
+                Voltar pro mês atual
+              </Link>
+            )}
             <button
               onClick={() => {
                 if (copyPlanFromPreviousMonth(mes)) toast.success("Plano copiado do mês anterior");
@@ -748,23 +798,69 @@ function MonthPage() {
               className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
               title="Cria as transações das recorrências ativas"
             >
-              <Repeat className="size-3.5" /> Aplicar recorrências
+              <Repeat className="size-3.5" /> Recorrências
             </button>
-            <Button
-              onClick={() => { setEditing(null); setSheetOpen(true); }}
-              className="ml-1 gap-1.5"
-            >
+            <Button onClick={() => { setEditing(null); setSheetOpen(true); }} className="ml-1 gap-1.5">
               <Plus className="size-4" /> Novo lançamento
             </Button>
           </div>
-        }
-      />
+        </div>
+      </div>
 
       {hasNoCats && (
         <div className="mb-4">
           <OnboardingCard />
         </div>
       )}
+
+      {/* Checklist de primeiros passos — some quando o mês tem atividade */}
+      {!hasNoCats && s.entradaEstimada === 0 && md.transactions.length === 0 && (
+        <div className="mb-6 rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.06] to-primary/[0.02] p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
+              <Sparkles className="size-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold">Comece por aqui — {label}</h2>
+              <p className="text-xs text-muted-foreground">
+                3 passos rápidos pra ter controle total deste mês.
+              </p>
+            </div>
+          </div>
+          <ol className="space-y-2 text-sm">
+            <li className="flex items-start gap-3 rounded-md border border-border bg-card p-3">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">1</span>
+              <div className="flex-1">
+                <div className="font-medium">Preencha o que espera receber</div>
+                <div className="text-xs text-muted-foreground">Salário, extras, freelas — role até <strong>Planejamento do mês → Entradas previstas</strong>.</div>
+              </div>
+              <a href="#planejamento" className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90">Ir</a>
+            </li>
+            <li className="flex items-start gap-3 rounded-md border border-border bg-card p-3">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/80 text-xs font-semibold text-primary-foreground">2</span>
+              <div className="flex-1">
+                <div className="font-medium">Estime seus gastos essenciais</div>
+                <div className="text-xs text-muted-foreground">Aluguel, mercado, contas — assim os KPIs mostram se você está dentro ou fora do orçamento.</div>
+              </div>
+              <a href="#planejamento" className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90">Ir</a>
+            </li>
+            <li className="flex items-start gap-3 rounded-md border border-border bg-card p-3">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/60 text-xs font-semibold text-primary-foreground">3</span>
+              <div className="flex-1">
+                <div className="font-medium">Lance sua primeira movimentação</div>
+                <div className="text-xs text-muted-foreground">Cada lançamento atualiza os KPIs em tempo real. Aportes viram progresso em metas.</div>
+              </div>
+              <button
+                onClick={() => { setEditing(null); setSheetOpen(true); }}
+                className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                Novo
+              </button>
+            </li>
+          </ol>
+        </div>
+      )}
+
 
       {/* KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
