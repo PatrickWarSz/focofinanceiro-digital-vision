@@ -87,6 +87,10 @@ export interface Transaction {
   valor: number;
   formaPagamento: string;
   cardId?: string;
+  /** Se for uma saída de aporte, aponta pra meta que recebeu o valor. */
+  goalId?: string;
+  /** Se for uma saída de pagamento, aponta pra dívida da Bola de Neve. */
+  snowballDebtId?: string;
   parcelas?: number;
   proxMes?: boolean;
   /** Gerada por recorrência (id da regra). */

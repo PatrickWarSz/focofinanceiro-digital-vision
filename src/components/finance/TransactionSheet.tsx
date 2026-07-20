@@ -20,10 +20,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Target, Snowflake } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatBRL } from "@/lib/finance/format";
 
 const PAYMENT_FALLBACK = ["Pix", "Dinheiro", "Boleto", "Débito"];
+const NONE = "__none__";
 
 type EditPayload = (Transaction & { id: string }) | null;
 
@@ -46,6 +48,8 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
   const [pgto, setPgto] = useState("pg:Pix");
   const [parcelas, setParcelas] = useState(1);
   const [proxMes, setProxMes] = useState(false);
+  const [goalId, setGoalId] = useState<string>(NONE);
+  const [snowballDebtId, setSnowballDebtId] = useState<string>(NONE);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +62,8 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
       setPgto(editing.cardId ? `card:${editing.cardId}` : `pg:${editing.formaPagamento}`);
       setParcelas(editing.parcelas ?? 1);
       setProxMes(!!editing.proxMes);
+      setGoalId(editing.goalId ?? NONE);
+      setSnowballDebtId(editing.snowballDebtId ?? NONE);
     } else {
       setTipo("saida");
       setData(today);
@@ -67,16 +73,24 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
       setPgto("pg:Pix");
       setParcelas(1);
       setProxMes(false);
+      setGoalId(NONE);
+      setSnowballDebtId(NONE);
     }
   }, [open, editing, today]);
 
   const cats = state.categorias.filter((c) =>
     tipo === "entrada"
       ? c.grupo === "entrada"
-      : c.grupo === "essencial" || c.grupo === "nao_essencial",
+      : c.grupo === "essencial" || c.grupo === "nao_essencial" || c.grupo === "contribuicao" || c.grupo === "pagamento",
   );
   const pgs = state.categorias.filter((c) => c.grupo === "pagamento").map((c) => c.nome);
   const methods = pgs.length ? pgs : PAYMENT_FALLBACK;
+
+  const catSelecionada = state.categorias.find((c) => c.id === categoriaId);
+  const isAporte = tipo === "saida" && catSelecionada?.grupo === "contribuicao";
+  const isPagamentoDivida = tipo === "saida" && catSelecionada?.grupo === "pagamento";
+  const metasAtivas = state.metas.filter((m) => m.guardado < m.alvo);
+  const dividasAtivas = state.snowball.filter((d) => d.valorAtual > 0);
 
   function submit() {
     const v = parseFloat(valor.replace(",", "."));
@@ -102,6 +116,8 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
       cardId,
       parcelas,
       proxMes,
+      goalId: isAporte && goalId !== NONE ? goalId : undefined,
+      snowballDebtId: isPagamentoDivida && snowballDebtId !== NONE ? snowballDebtId : undefined,
     };
 
     if (editing) {
@@ -109,7 +125,9 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
       toast.success("Movimentação atualizada");
     } else {
       addTransaction(mes, payload);
-      toast.success("Movimentação lançada");
+      if (payload.goalId) toast.success("Aporte lançado e somado à meta 🎯");
+      else if (payload.snowballDebtId) toast.success("Pagamento registrado na dívida ❄️");
+      else toast.success("Movimentação lançada");
     }
     onOpenChange(false);
   }
@@ -125,13 +143,12 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
         </SheetHeader>
 
         <div className="mt-6 space-y-5">
-          {/* Tipo — toggle visual */}
           <div>
             <Label className="mb-2 block text-xs">Tipo</Label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => { setTipo("saida"); setCategoriaId(""); }}
+                onClick={() => { setTipo("saida"); setCategoriaId(""); setGoalId(NONE); setSnowballDebtId(NONE); }}
                 className={cn(
                   "flex items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors",
                   tipo === "saida"
@@ -143,7 +160,7 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
               </button>
               <button
                 type="button"
-                onClick={() => { setTipo("entrada"); setCategoriaId(""); }}
+                onClick={() => { setTipo("entrada"); setCategoriaId(""); setGoalId(NONE); setSnowballDebtId(NONE); }}
                 className={cn(
                   "flex items-center justify-center gap-2 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors",
                   tipo === "entrada"
@@ -156,7 +173,6 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
             </div>
           </div>
 
-          {/* Valor (destaque) */}
           <div>
             <Label className="mb-1.5 block text-xs">Valor (R$)</Label>
             <Input
@@ -172,7 +188,6 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
             />
           </div>
 
-          {/* Categoria */}
           <div>
             <Label className="mb-1.5 block text-xs">Categoria</Label>
             <Select value={categoriaId} onValueChange={setCategoriaId}>
@@ -186,14 +201,73 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
                   </div>
                 ) : (
                   cats.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.nome}
+                      {c.grupo === "contribuicao" && " · aporte"}
+                      {c.grupo === "pagamento" && " · pagamento"}
+                    </SelectItem>
                   ))
                 )}
               </SelectContent>
             </Select>
+            {tipo === "saida" && (
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                💡 Categorias de <strong>aporte</strong> permitem vincular a uma meta.{" "}
+                <strong>Pagamento</strong> permite abater uma dívida da Bola de Neve.
+              </p>
+            )}
           </div>
 
-          {/* Descrição */}
+          {/* Meta destino — só pra aportes */}
+          {isAporte && (
+            <div className="rounded-md border border-primary/30 bg-primary/[0.04] p-3">
+              <Label className="mb-1.5 flex items-center gap-1.5 text-xs">
+                <Target className="size-3.5 text-primary" /> Meta destino (opcional)
+              </Label>
+              <Select value={goalId} onValueChange={setGoalId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Nenhuma meta específica" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Nenhuma meta específica</SelectItem>
+                  {metasAtivas.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.nome} — {formatBRL(m.guardado)} / {formatBRL(m.alvo)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Ao salvar, o valor é somado ao <strong>guardado</strong> da meta escolhida.
+              </p>
+            </div>
+          )}
+
+          {/* Dívida destino — só pra pagamentos */}
+          {isPagamentoDivida && dividasAtivas.length > 0 && (
+            <div className="rounded-md border border-primary/30 bg-primary/[0.04] p-3">
+              <Label className="mb-1.5 flex items-center gap-1.5 text-xs">
+                <Snowflake className="size-3.5 text-primary" /> Dívida (Bola de Neve) — opcional
+              </Label>
+              <Select value={snowballDebtId} onValueChange={setSnowballDebtId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Não vincular a uma dívida" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Não vincular</SelectItem>
+                  {dividasAtivas.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.nome} — falta {formatBRL(d.valorAtual)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                Abate automaticamente o saldo da dívida escolhida.
+              </p>
+            </div>
+          )}
+
           <div>
             <Label className="mb-1.5 block text-xs">Descrição (opcional)</Label>
             <Input
@@ -203,7 +277,6 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
             />
           </div>
 
-          {/* Forma de pagamento */}
           <div>
             <Label className="mb-1.5 block text-xs">Forma de pagamento</Label>
             <Select value={pgto} onValueChange={setPgto}>
@@ -221,28 +294,17 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
             </Select>
           </div>
 
-          {/* Linha extra: data + parcelas */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="mb-1.5 block text-xs">Data</Label>
-              <Input
-                type="date"
-                value={data}
-                onChange={(e) => setData(e.target.value)}
-              />
+              <Input type="date" value={data} onChange={(e) => setData(e.target.value)} />
             </div>
             <div>
               <Label className="mb-1.5 block text-xs">Parcelas</Label>
-              <Input
-                type="number"
-                min={1}
-                value={parcelas}
-                onChange={(e) => setParcelas(parseInt(e.target.value) || 1)}
-              />
+              <Input type="number" min={1} value={parcelas} onChange={(e) => setParcelas(parseInt(e.target.value) || 1)} />
             </div>
           </div>
 
-          {/* Só no próximo mês */}
           <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-surface p-3">
             <input
               type="checkbox"

@@ -277,6 +277,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           };
         });
         sync(transacoesApi.insert(id, mes, state.ano, t), "addTransaction");
+        // Aporte em meta → soma no guardado (persiste via updateGoal).
+        if (t.goalId && t.tipo === "saida") {
+          const g = state.metas.find((m) => m.id === t.goalId);
+          if (g) {
+            const novo = g.guardado + t.valor;
+            _setState((s) => ({ ...s, metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)) }));
+            sync(metasApi.update(g.id, { guardado: novo }), "addTransaction.goalGuardado");
+          }
+        }
+        // Pagamento de dívida → registra no mês da Bola de Neve.
+        if (t.snowballDebtId && t.tipo === "saida") {
+          const debt = state.snowball.find((d) => d.id === t.snowballDebtId);
+          if (debt) {
+            const periodo = periodoKey(state.ano, mes);
+            const prev = debt.pagamentos[periodo] || 0;
+            const pagamentos = { ...debt.pagamentos, [periodo]: prev + t.valor };
+            const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
+            const valorAtual = Math.max(0, debt.valorInicial - totalPago);
+            _setState((s) => ({
+              ...s,
+              snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, pagamentos, valorAtual } : d)),
+            }));
+            sync(snowballApi.setPagamento(debt.id, pagamentos, valorAtual), "addTransaction.snowball");
+          }
+        }
       },
       updateTransaction: (mes, id, patch) => {
         _setState((s) => {
@@ -302,11 +327,40 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         sync(transacoesApi.update(id, dbPatch), "updateTransaction");
       },
       removeTransaction: (mes, id) => {
+        const antiga = state.meses[mes].transactions.find((t) => t.id === id);
         _setState((s) => {
           const md = s.meses[mes];
           return { ...s, meses: { ...s.meses, [mes]: { ...md, transactions: md.transactions.filter((t) => t.id !== id) } } };
         });
         sync(transacoesApi.remove(id), "removeTransaction");
+        // Reverter aporte de meta
+        if (antiga?.goalId && antiga.tipo === "saida") {
+          const g = state.metas.find((m) => m.id === antiga.goalId);
+          if (g) {
+            const novo = Math.max(0, g.guardado - antiga.valor);
+            _setState((s) => ({ ...s, metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)) }));
+            sync(metasApi.update(g.id, { guardado: novo }), "removeTransaction.goalGuardado");
+          }
+        }
+        // Reverter pagamento de dívida
+        if (antiga?.snowballDebtId && antiga.tipo === "saida") {
+          const debt = state.snowball.find((d) => d.id === antiga.snowballDebtId);
+          if (debt) {
+            const periodo = periodoKey(state.ano, mes);
+            const prev = debt.pagamentos[periodo] || 0;
+            const novoValor = Math.max(0, prev - antiga.valor);
+            const pagamentos = { ...debt.pagamentos };
+            if (novoValor > 0) pagamentos[periodo] = novoValor;
+            else delete pagamentos[periodo];
+            const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
+            const valorAtual = Math.max(0, debt.valorInicial - totalPago);
+            _setState((s) => ({
+              ...s,
+              snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, pagamentos, valorAtual } : d)),
+            }));
+            sync(snowballApi.setPagamento(debt.id, pagamentos, valorAtual), "removeTransaction.snowball");
+          }
+        }
       },
 
       // ---------------- Dívidas ----------------
