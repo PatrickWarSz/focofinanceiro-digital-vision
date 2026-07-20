@@ -1,7 +1,7 @@
 import { createFileRoute, notFound, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Section, PageHeader } from "@/components/ui-extra/Section";
+import { Section } from "@/components/ui-extra/Section";
 import { KpiCard } from "@/components/ui-extra/KpiCard";
 import { DailyChart } from "@/components/finance/DailyChart";
 import { TransactionSheet } from "@/components/finance/TransactionSheet";

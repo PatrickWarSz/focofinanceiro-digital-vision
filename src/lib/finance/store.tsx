@@ -290,9 +290,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (t.snowballDebtId && t.tipo === "saida") {
           const debt = state.snowball.find((d) => d.id === t.snowballDebtId);
           if (debt) {
-            const monthIdx = MONTHS.findIndex((m) => m.key === mes);
             const periodo = periodoKey(state.ano, mes);
-            void monthIdx;
             const prev = debt.pagamentos[periodo] || 0;
             const pagamentos = { ...debt.pagamentos, [periodo]: prev + t.valor };
             const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
