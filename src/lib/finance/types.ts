@@ -38,6 +38,46 @@ export const CATEGORY_COLORS = [
   "#0EA5E9", // sky
 ] as const;
 
+/** Categorias padrão sugeridas ao usuário (podem ser removidas/editadas). */
+export const DEFAULT_ESSENCIAIS: string[] = [
+  "Aluguel",
+  "Condomínio",
+  "IPTU",
+  "Luz",
+  "Água",
+  "Gás",
+  "Internet",
+  "Alimentação",
+  "Higiene",
+  "Plano de saúde",
+  "Saúde (exames, medicamentos, consultas)",
+  "Seguro carro",
+  "Transporte",
+  "Gasolina",
+  "Faculdade",
+  "Escola",
+];
+
+export const DEFAULT_NAO_ESSENCIAIS: string[] = [
+  "Lazer (cinema, restaurante)",
+  "iFood / Delivery",
+  "Streaming (Netflix, Spotify)",
+  "Roupas",
+  "Maquiagens",
+  "Acessórios",
+  "Livros",
+  "Presentes",
+  "Cursos",
+  "Manutenção do carro",
+  "Doações",
+  "Eletrônicos",
+  "Decoração pra casa",
+  "Uber / Táxi",
+  "Ingressos para eventos",
+  "Compras em aplicativos",
+  "Pessoal (salão, manicure, skin care)",
+];
+
 export interface Category {
   id: string;
   nome: string;
