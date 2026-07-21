@@ -21,7 +21,7 @@ import type {
   Goal,
   SnowballDebt,
 } from "./types";
-import { MONTHS } from "./types";
+import { MONTHS, DEFAULT_ESSENCIAIS, DEFAULT_NAO_ESSENCIAIS } from "./types";
 import { periodoKey } from "./monthMap";
 import {
   getMyWorkspaceId,
