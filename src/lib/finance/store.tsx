@@ -166,6 +166,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
       await ensureCategoriasSeeded(workspaceId);
       const loaded = await loadFinanceState(new Date().getFullYear());
+      const extras = await seedDefaultCategoriasIfNeeded(workspaceId, loaded);
+      if (extras.length) loaded.categorias = [...loaded.categorias, ...extras];
       if (!cancelled) {
         _setState(loaded);
         setLoading(false);
