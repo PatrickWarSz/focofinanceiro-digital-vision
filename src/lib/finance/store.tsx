@@ -95,6 +95,9 @@ async function seedDefaultCategoriasIfNeeded(
     try { localStorage.setItem(g.flag, "1"); } catch { /* noop */ }
   }
   return extras;
+}
+
+
 
 /** Roda uma escrita no Supabase em background; nunca deixa a UI travada ou quebrada. */
 function sync(promise: PromiseLike<{ error: unknown } | unknown>, label: string) {
