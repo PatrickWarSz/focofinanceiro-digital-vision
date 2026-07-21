@@ -66,6 +66,36 @@ function skeletonState(): FinanceState {
   };
 }
 
+/**
+ * Insere as categorias padrão de essenciais / não essenciais quando o grupo
+ * está totalmente vazio e nunca foi semeado neste workspace. Respeita
+ * exclusões futuras via flag em localStorage.
+ */
+async function seedDefaultCategoriasIfNeeded(
+  workspaceId: string,
+  loaded: FinanceState,
+): Promise<Category[]> {
+  const extras: Category[] = [];
+  const groups: { grupo: Category["grupo"]; names: string[]; flag: string }[] = [
+    { grupo: "essencial", names: DEFAULT_ESSENCIAIS, flag: `finan_seed_essenciais_${workspaceId}` },
+    { grupo: "nao_essencial", names: DEFAULT_NAO_ESSENCIAIS, flag: `finan_seed_nao_essenciais_${workspaceId}` },
+  ];
+  for (const g of groups) {
+    if (typeof localStorage !== "undefined" && localStorage.getItem(g.flag)) continue;
+    const hasAny = loaded.categorias.some((c) => c.grupo === g.grupo);
+    if (hasAny) {
+      try { localStorage.setItem(g.flag, "1"); } catch { /* noop */ }
+      continue;
+    }
+    for (const nome of g.names) {
+      const id = crypto.randomUUID();
+      extras.push({ id, nome, grupo: g.grupo });
+      sync(categoriasApi.insert(id, nome, g.grupo), "seedDefault");
+    }
+    try { localStorage.setItem(g.flag, "1"); } catch { /* noop */ }
+  }
+  return extras;
+
 /** Roda uma escrita no Supabase em background; nunca deixa a UI travada ou quebrada. */
 function sync(promise: PromiseLike<{ error: unknown } | unknown>, label: string) {
   Promise.resolve(promise)
