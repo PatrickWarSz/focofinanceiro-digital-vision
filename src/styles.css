@@ -5,20 +5,21 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * FocoFinanceiro — Enterprise Clean (paleta VEXO).
- * Tokens em oklch. Inter para UI, IBM Plex Mono para números/tags.
+ * FocoFinanceiro — direção "Extrato" (paleta VEXO).
+ * Registro: precisão de extrato bancário, não painel de admin.
+ * Tokens em oklch. Space Grotesk (display) + Inter (UI) + IBM Plex Mono (números/dados).
  */
 
 @theme inline {
-  --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-sm: 3px;
+  --radius-md: 5px;
   --radius-lg: 8px;
-  --radius-xl: 12px;
-  --radius-2xl: 16px;
+  --radius-xl: 10px;
+  --radius-2xl: 14px;
 
-  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
-  --font-display: "Sora", "Manrope", system-ui, sans-serif;
-  --font-mono: "Manrope", ui-monospace, monospace;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -62,100 +63,103 @@
 :root {
   --radius: 0.5rem;
 
-  /* Branco puro = background; superfície F8FAFC para cards/zonas */
-  --background: oklch(1 0 0);
-  --surface: oklch(0.984 0.003 247.858);
-  --foreground: oklch(0.21 0.034 264.665); /* slate-900 */
+  /* Papel de extrato — branco quente, não cinza-slate frio nem branco de painel */
+  --background: oklch(0.987 0.004 80);
+  --surface: oklch(0.965 0.007 78);
+  --foreground: oklch(0.19 0.018 258); /* tinta quase-preta, não preto puro */
 
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.21 0.034 264.665);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.21 0.034 264.665);
+  --card: oklch(0.995 0.002 80);
+  --card-foreground: oklch(0.19 0.018 258);
+  --popover: oklch(0.995 0.002 80);
+  --popover-foreground: oklch(0.19 0.018 258);
 
-  /* VEXO Primary Blue #2563EB */
+  /* VEXO Primary Blue — mantido de propósito: é a assinatura do ecossistema */
   --primary: oklch(0.546 0.215 262.881);
-  --primary-foreground: oklch(0.984 0.003 247.858);
+  --primary-foreground: oklch(0.99 0.003 80);
 
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.21 0.034 264.665);
+  --secondary: oklch(0.945 0.008 78);
+  --secondary-foreground: oklch(0.19 0.018 258);
 
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417); /* slate-500 #64748B */
+  --muted: oklch(0.945 0.008 78);
+  --muted-foreground: oklch(0.48 0.018 258);
 
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.21 0.034 264.665);
+  --accent: oklch(0.94 0.018 262);
+  --accent-foreground: oklch(0.19 0.018 258);
 
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
+  /* "Tinta vermelha" de extrato — mais tijolo, menos alarme de UI kit */
+  --destructive: oklch(0.55 0.185 33);
+  --destructive-foreground: oklch(0.99 0.003 80);
 
-  --success: oklch(0.62 0.16 152);
-  --success-foreground: oklch(0.984 0.003 247.858);
+  /* Verde-cédula — mais fechado/profundo que verde-sucesso genérico */
+  --success: oklch(0.5 0.11 155);
+  --success-foreground: oklch(0.99 0.003 80);
 
-  --warning: oklch(0.75 0.16 70);
-  --warning-foreground: oklch(0.21 0.034 264.665);
+  /* Latão/ouro velho — a cor de assinatura, usada com muita economia */
+  --warning: oklch(0.72 0.13 75);
+  --warning-foreground: oklch(0.19 0.018 258);
 
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
+  --border: oklch(0.885 0.012 78);
+  --input: oklch(0.885 0.012 78);
   --ring: oklch(0.546 0.215 262.881);
 
   --chart-1: oklch(0.546 0.215 262.881);
-  --chart-2: oklch(0.62 0.16 152);
-  --chart-3: oklch(0.75 0.16 70);
-  --chart-4: oklch(0.554 0.046 257.417);
-  --chart-5: oklch(0.65 0.2 25);
+  --chart-2: oklch(0.5 0.11 155);
+  --chart-3: oklch(0.72 0.13 75);
+  --chart-4: oklch(0.48 0.018 258);
+  --chart-5: oklch(0.55 0.185 33);
 
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.21 0.034 264.665);
+  --sidebar: oklch(0.965 0.007 78);
+  --sidebar-foreground: oklch(0.19 0.018 258);
   --sidebar-primary: oklch(0.546 0.215 262.881);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.95 0.02 262);
+  --sidebar-primary-foreground: oklch(0.99 0.003 80);
+  --sidebar-accent: oklch(0.92 0.022 262);
   --sidebar-accent-foreground: oklch(0.546 0.215 262.881);
-  --sidebar-border: oklch(0.929 0.013 255.508);
+  --sidebar-border: oklch(0.885 0.012 78);
   --sidebar-ring: oklch(0.546 0.215 262.881);
 }
 
 .dark {
-  --background: oklch(0.18 0.02 264);
-  --surface: oklch(0.21 0.025 264);
-  --foreground: oklch(0.96 0.005 250);
+  --background: oklch(0.17 0.016 258);
+  --surface: oklch(0.205 0.02 258);
+  --foreground: oklch(0.965 0.006 80);
 
-  --card: oklch(0.225 0.025 264);
-  --card-foreground: oklch(0.96 0.005 250);
-  --popover: oklch(0.225 0.025 264);
-  --popover-foreground: oklch(0.96 0.005 250);
+  --card: oklch(0.22 0.02 258);
+  --card-foreground: oklch(0.965 0.006 80);
+  --popover: oklch(0.22 0.02 258);
+  --popover-foreground: oklch(0.965 0.006 80);
 
   --primary: oklch(0.68 0.18 258);
-  --primary-foreground: oklch(0.15 0.02 264);
+  --primary-foreground: oklch(0.15 0.018 258);
 
-  --secondary: oklch(0.28 0.025 264);
-  --secondary-foreground: oklch(0.96 0.005 250);
+  --secondary: oklch(0.275 0.02 258);
+  --secondary-foreground: oklch(0.965 0.006 80);
 
-  --muted: oklch(0.28 0.025 264);
-  --muted-foreground: oklch(0.72 0.025 257);
+  --muted: oklch(0.275 0.02 258);
+  --muted-foreground: oklch(0.7 0.018 78);
 
-  --accent: oklch(0.3 0.04 262);
-  --accent-foreground: oklch(0.96 0.005 250);
+  --accent: oklch(0.3 0.035 262);
+  --accent-foreground: oklch(0.965 0.006 80);
 
-  --destructive: oklch(0.68 0.22 27);
-  --destructive-foreground: oklch(0.98 0.005 250);
+  --destructive: oklch(0.66 0.19 33);
+  --destructive-foreground: oklch(0.98 0.004 80);
 
-  --success: oklch(0.72 0.16 152);
-  --success-foreground: oklch(0.15 0.02 264);
+  --success: oklch(0.68 0.13 155);
+  --success-foreground: oklch(0.15 0.018 258);
 
-  --warning: oklch(0.82 0.16 75);
-  --warning-foreground: oklch(0.15 0.02 264);
+  --warning: oklch(0.78 0.13 78);
+  --warning-foreground: oklch(0.15 0.018 258);
 
-  --border: oklch(0.32 0.025 264);
-  --input: oklch(0.32 0.025 264);
+  --border: oklch(0.315 0.02 258);
+  --input: oklch(0.315 0.02 258);
   --ring: oklch(0.68 0.18 258);
 
-  --sidebar: oklch(0.2 0.022 264);
-  --sidebar-foreground: oklch(0.92 0.01 250);
+  --sidebar: oklch(0.195 0.018 258);
+  --sidebar-foreground: oklch(0.92 0.01 80);
   --sidebar-primary: oklch(0.78 0.15 258);
-  --sidebar-primary-foreground: oklch(0.15 0.02 264);
-  --sidebar-accent: oklch(0.3 0.05 262);
-  --sidebar-accent-foreground: oklch(0.96 0.005 250);
-  --sidebar-border: oklch(0.32 0.025 264);
+  --sidebar-primary-foreground: oklch(0.15 0.018 258);
+  --sidebar-accent: oklch(0.3 0.045 262);
+  --sidebar-accent-foreground: oklch(0.965 0.006 80);
+  --sidebar-border: oklch(0.315 0.02 258);
   --sidebar-ring: oklch(0.68 0.18 258);
 }
 
@@ -196,4 +200,38 @@
 
 @utility font-display {
   font-family: var(--font-display);
+}
+
+/*
+ * Assinatura visual: borda serrilhada de recibo/extrato.
+ * Usar com muita economia — só em 1-2 momentos "de fechamento"
+ * (herói do saldo do mês, relatório anual). Não decorar tudo com isso.
+ */
+@layer components {
+  .receipt-edge {
+    position: relative;
+  }
+  .receipt-edge::before,
+  .receipt-edge::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 9px;
+    background-image: radial-gradient(
+      circle at 7px 0,
+      transparent 5px,
+      var(--color-surface) 5.5px
+    );
+    background-size: 14px 9px;
+    background-repeat: repeat-x;
+    pointer-events: none;
+  }
+  .receipt-edge::before {
+    top: -1px;
+    transform: scaleY(-1);
+  }
+  .receipt-edge::after {
+    bottom: -1px;
+  }
 }

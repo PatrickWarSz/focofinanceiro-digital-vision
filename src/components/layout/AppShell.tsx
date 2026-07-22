@@ -141,9 +141,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Wallet className="size-4" />
             </div>
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-sm font-semibold tracking-tight">FocoFinanceiro</div>
+              <div className="truncate font-display text-sm font-semibold tracking-tight">
+                Foco Financeiro
+              </div>
               <div className="truncate font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
-                controle &gt; pessoal
+                &gt; controle pessoal &lt;
               </div>
             </div>
           </Link>
@@ -198,7 +200,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </nav>
 
-          <div className="mt-4 px-2 pt-4 text-[10px] text-muted-foreground">v1 · sincronizado</div>
+          <div className="mt-4 flex items-center justify-between px-2 pt-4">
+            <span className="text-[10px] text-muted-foreground">v1 · sincronizado</span>
+            <span className="font-mono text-[10px] tracking-[0.1em] text-muted-foreground/70">
+              by <span className="font-semibold text-foreground/70">&gt;VEXO&lt;</span>
+            </span>
+          </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">

@@ -2,7 +2,7 @@ import { createFileRoute, notFound, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Section } from "@/components/ui-extra/Section";
-import { KpiCard } from "@/components/ui-extra/KpiCard";
+import { LedgerHero } from "@/components/finance/LedgerHero";
 import { DailyChart } from "@/components/finance/DailyChart";
 import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
 import { calcHealthScore } from "@/lib/finance/calculations";
@@ -36,9 +36,6 @@ import {
   ArrowDownRight,
   Pencil,
   Sparkles,
-  Wallet,
-  TrendingDown,
-  PiggyBank,
   Target,
   Repeat,
 } from "lucide-react";
@@ -865,31 +862,16 @@ function MonthPage() {
       )}
 
 
-      {/* KPIs */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <KpiCard
-          label="Entradas"
-          tone="primary"
-          estimado={s.entradaEstimada}
-          real={s.entradaReal}
-          icon={<Wallet className="size-4" />}
-        />
-        <KpiCard
-          label="Saídas"
-          tone="negative"
-          estimado={s.saidaEstimadaTotal}
-          real={s.saidaRealTotal}
-          invert
-          icon={<TrendingDown className="size-4" />}
-        />
-        <KpiCard
-          label="Saldo restante"
-          tone={s.saldoReal >= 0 ? "positive" : "negative"}
-          estimado={s.saldoEstimado}
-          real={s.saldoReal}
-          icon={<PiggyBank className="size-4" />}
-        />
-      </div>
+      {/* Herói do mês — tratado como o topo de um extrato */}
+      <LedgerHero
+        label={label}
+        entradaEstimada={s.entradaEstimada}
+        entradaReal={s.entradaReal}
+        saidaEstimada={s.saidaEstimadaTotal}
+        saidaReal={s.saidaRealTotal}
+        saldoEstimado={s.saldoEstimado}
+        saldoReal={s.saldoReal}
+      />
 
       {/* Health Score do mês */}
       <div className="mt-4">
