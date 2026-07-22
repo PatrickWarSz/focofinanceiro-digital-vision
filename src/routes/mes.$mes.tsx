@@ -4,6 +4,9 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Section } from "@/components/ui-extra/Section";
 import { KpiCard } from "@/components/ui-extra/KpiCard";
 import { DailyChart } from "@/components/finance/DailyChart";
+import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
+import { calcHealthScore } from "@/lib/finance/calculations";
+
 import { TransactionSheet } from "@/components/finance/TransactionSheet";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
@@ -887,6 +890,12 @@ function MonthPage() {
           icon={<PiggyBank className="size-4" />}
         />
       </div>
+
+      {/* Health Score do mês */}
+      <div className="mt-4">
+        <HealthScoreCard score={calcHealthScore(state, mes)} />
+      </div>
+
 
       {/* Aviso quando não há estimativas — chama atenção pro Planejamento */}
       {!hasNoCats &&
