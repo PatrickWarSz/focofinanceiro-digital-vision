@@ -20,8 +20,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowRight, Settings, Sparkles } from "lucide-react";
+import { ArrowRight, Settings, Sparkles, TrendingUp } from "lucide-react";
 import { AiInsights } from "@/components/finance/AiInsights";
+import { ProjecaoAnual } from "@/components/finance/ProjecaoAnual";
+import { projetar12Meses } from "@/lib/finance/calculations";
+
 
 export const Route = createFileRoute("/ano")({
   head: () => ({
@@ -108,6 +111,19 @@ function DashboardPage() {
       </div>
 
       <Section
+        title="Projeção dos próximos 12 meses"
+        description="Onde seu saldo tende a chegar mantendo o ritmo atual."
+        className="mt-6"
+        action={
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-emerald-600 dark:text-emerald-400">
+            <TrendingUp className="size-3" /> forecast
+          </span>
+        }
+      >
+        <ProjecaoAnual pontos={projetar12Meses(state)} />
+      </Section>
+
+      <Section
         title="Insights de IA"
         description="Diagnóstico do mês, alertas e próximas ações sugeridas pela IA."
         className="mt-6"
@@ -119,6 +135,8 @@ function DashboardPage() {
       >
         <AiInsights />
       </Section>
+
+
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Section title="Entradas vs Saídas" description="Comparação mensal (valor real)." className="lg:col-span-2">
