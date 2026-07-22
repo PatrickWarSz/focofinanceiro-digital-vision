@@ -1,0 +1,318 @@
+/**
+ * Cálculos financeiros puros — testáveis e reutilizáveis.
+ * Não dependem de estado externo além dos parâmetros.
+ */
+
+import type { FinanceState, MonthKey } from "./types";
+import { MONTHS } from "./types";
+import { monthSummary } from "./store";
+
+// ============= Juros compostos =============
+
+/** Valor futuro de uma série com aportes mensais. FV = PV(1+i)^n + PMT * ((1+i)^n - 1)/i */
+export function valorFuturo(
+  capitalInicial: number,
+  aporteMensal: number,
+  taxaMensal: number,
+  meses: number,
+): number {
+  if (meses <= 0) return capitalInicial;
+  if (taxaMensal === 0) return capitalInicial + aporteMensal * meses;
+  const fator = Math.pow(1 + taxaMensal, meses);
+  return capitalInicial * fator + aporteMensal * ((fator - 1) / taxaMensal);
+}
+
+/** Meses necessários pra atingir um alvo com aporte mensal constante. */
+export function mesesParaMeta(
+  capitalInicial: number,
+  aporteMensal: number,
+  taxaMensal: number,
+  alvo: number,
+): number {
+  if (capitalInicial >= alvo) return 0;
+  if (aporteMensal <= 0 && taxaMensal <= 0) return Infinity;
+  if (taxaMensal === 0) return Math.ceil((alvo - capitalInicial) / aporteMensal);
+  // ln((alvo * i + PMT) / (PV * i + PMT)) / ln(1 + i)
+  const num = alvo * taxaMensal + aporteMensal;
+  const den = capitalInicial * taxaMensal + aporteMensal;
+  if (den <= 0) return Infinity;
+  const meses = Math.log(num / den) / Math.log(1 + taxaMensal);
+  return meses > 0 && isFinite(meses) ? Math.ceil(meses) : Infinity;
+}
+
+/** Converte taxa anual (ex: 0.1165 = 11,65%) para taxa mensal equivalente. */
+export function anualParaMensal(taxaAnual: number): number {
+  return Math.pow(1 + taxaAnual, 1 / 12) - 1;
+}
+
+// ============= Rentabilidades de referência (Brasil, jul/2026, indicativas) =============
+
+export interface OpcaoRenda {
+  id: string;
+  nome: string;
+  taxaMensal: number;
+  descricao: string;
+}
+
+export const OPCOES_RENDA_FIXA: OpcaoRenda[] = [
+  { id: "selic", nome: "Tesouro Selic (100% CDI)", taxaMensal: 0.00923, descricao: "Liquidez diária, isento IR só p/ LCI/LCA" },
+  { id: "cdb", nome: "CDB liquidez diária (100% CDI)", taxaMensal: 0.00923, descricao: "Garantia FGC até 250k por instituição" },
+  { id: "nubank", nome: "Caixinha do Nubank", taxaMensal: 0.00923, descricao: "100% CDI, resgate imediato" },
+  { id: "poupanca", nome: "Poupança", taxaMensal: 0.005, descricao: "Isento IR mas rende bem menos" },
+];
+
+// ============= Health Score =============
+
+export interface HealthComponente {
+  chave: string;
+  label: string;
+  valor: number; // 0-100
+  peso: number;
+  descricao: string;
+}
+
+export interface HealthScore {
+  total: number; // 0-100
+  cor: "success" | "warning" | "danger" | "neutral";
+  faixa: string;
+  componentes: HealthComponente[];
+}
+
+/**
+ * Score financeiro do mês (0-100). Componentes:
+ *  - Aderência ao plano (real vs estimado) — 25%
+ *  - Taxa de poupança (saldo / entradas) — 25%
+ *  - Cobertura da reserva (opcional, meses acumulados) — 20%
+ *  - Comprometimento com dívidas (idealmente < 30%) — 15%
+ *  - Não estourar cartão — 15%
+ */
+export function calcHealthScore(
+  state: FinanceState,
+  mes: MonthKey,
+  opts: { reservaAtual?: number; reservaAlvo?: number } = {},
+): HealthScore {
+  const s = monthSummary(state, mes);
+  const componentes: HealthComponente[] = [];
+
+  // 1) Aderência ao plano — quão próximo o real ficou do estimado (só se planejou)
+  let aderencia = 50;
+  if (s.saidaEstimadaTotal > 0) {
+    const razao = s.saidaRealTotal / s.saidaEstimadaTotal;
+    if (razao <= 1) aderencia = 100;
+    else if (razao <= 1.1) aderencia = 80;
+    else if (razao <= 1.25) aderencia = 55;
+    else if (razao <= 1.5) aderencia = 30;
+    else aderencia = 10;
+  }
+  componentes.push({
+    chave: "aderencia",
+    label: "Aderência ao plano",
+    valor: aderencia,
+    peso: 25,
+    descricao:
+      s.saidaEstimadaTotal > 0
+        ? `Real ${((s.saidaRealTotal / s.saidaEstimadaTotal) * 100).toFixed(0)}% do estimado`
+        : "Defina estimativas pra medir",
+  });
+
+  // 2) Taxa de poupança — saldo positivo / entradas
+  let poupanca = 0;
+  if (s.entradaReal > 0) {
+    const taxa = s.saldoReal / s.entradaReal;
+    if (taxa >= 0.3) poupanca = 100;
+    else if (taxa >= 0.2) poupanca = 85;
+    else if (taxa >= 0.1) poupanca = 65;
+    else if (taxa >= 0.05) poupanca = 45;
+    else if (taxa >= 0) poupanca = 25;
+    else poupanca = 0;
+  }
+  componentes.push({
+    chave: "poupanca",
+    label: "Taxa de poupança",
+    valor: poupanca,
+    peso: 25,
+    descricao:
+      s.entradaReal > 0
+        ? `${((s.saldoReal / s.entradaReal) * 100).toFixed(0)}% do que entrou sobrou`
+        : "Sem entradas registradas",
+  });
+
+  // 3) Cobertura da reserva
+  let reservaScore = 50;
+  if (opts.reservaAtual != null && opts.reservaAlvo && opts.reservaAlvo > 0) {
+    const cob = opts.reservaAtual / opts.reservaAlvo;
+    reservaScore = Math.min(100, Math.round(cob * 100));
+  }
+  componentes.push({
+    chave: "reserva",
+    label: "Reserva de emergência",
+    valor: reservaScore,
+    peso: 20,
+    descricao:
+      opts.reservaAtual != null && opts.reservaAlvo
+        ? `${((opts.reservaAtual / opts.reservaAlvo) * 100).toFixed(0)}% do alvo ideal`
+        : "Configure em Reserva",
+  });
+
+  // 4) Comprometimento com dívidas — idealmente < 30% das entradas
+  let dividas = 100;
+  if (s.entradaReal > 0) {
+    const comp = (s.dividasPagas + s.faturaPaga) / s.entradaReal;
+    if (comp <= 0.2) dividas = 100;
+    else if (comp <= 0.3) dividas = 80;
+    else if (comp <= 0.4) dividas = 60;
+    else if (comp <= 0.5) dividas = 35;
+    else dividas = 15;
+  }
+  componentes.push({
+    chave: "dividas",
+    label: "Comprometimento com dívidas",
+    valor: dividas,
+    peso: 15,
+    descricao:
+      s.entradaReal > 0
+        ? `${(((s.dividasPagas + s.faturaPaga) / s.entradaReal) * 100).toFixed(0)}% das entradas foi p/ dívidas/cartão`
+        : "—",
+  });
+
+  // 5) Cartão dentro do estimado
+  let cartao = 100;
+  if (s.cardFaturaEstimada > 0) {
+    const usoCartao = s.pagoNoCartao / s.cardFaturaEstimada;
+    if (usoCartao <= 1) cartao = 100;
+    else if (usoCartao <= 1.15) cartao = 70;
+    else if (usoCartao <= 1.3) cartao = 45;
+    else cartao = 15;
+  }
+  componentes.push({
+    chave: "cartao",
+    label: "Controle do cartão",
+    valor: cartao,
+    peso: 15,
+    descricao:
+      s.cardFaturaEstimada > 0
+        ? `${((s.pagoNoCartao / s.cardFaturaEstimada) * 100).toFixed(0)}% da fatura estimada usado`
+        : "Sem cartão ativo",
+  });
+
+  const totalPesos = componentes.reduce((a, c) => a + c.peso, 0);
+  const total = Math.round(
+    componentes.reduce((a, c) => a + (c.valor * c.peso) / totalPesos, 0),
+  );
+
+  let cor: HealthScore["cor"] = "neutral";
+  let faixa = "Neutro";
+  if (total >= 80) { cor = "success"; faixa = "Excelente"; }
+  else if (total >= 60) { cor = "success"; faixa = "Saudável"; }
+  else if (total >= 40) { cor = "warning"; faixa = "Atenção"; }
+  else { cor = "danger"; faixa = "Crítico"; }
+
+  return { total, cor, faixa, componentes };
+}
+
+// ============= Projeção 12 meses =============
+
+export interface PontoProjecao {
+  mes: string; // "Jul/26"
+  mesKey: MonthKey;
+  ano: number;
+  entradas: number;
+  saidas: number;
+  saldoMes: number;
+  saldoAcumulado: number;
+  fonte: "real" | "projetado";
+}
+
+/**
+ * Projeção baseada em:
+ *   - Meses passados: valores reais
+ *   - Mês atual: real acumulado
+ *   - Meses futuros: média dos últimos 3 meses reais + recorrências ativas
+ */
+export function projetar12Meses(state: FinanceState): PontoProjecao[] {
+  const hoje = new Date();
+  const mesAtualIdx = hoje.getMonth();
+  const anoAtual = hoje.getFullYear();
+
+  // Coleta últimos meses reais (com entrada ou saída > 0)
+  const reais: { entradas: number; saidas: number }[] = [];
+  for (let i = 0; i <= mesAtualIdx; i++) {
+    const m = MONTHS[i].key;
+    const s = monthSummary(state, m);
+    if (s.entradaReal > 0 || s.saidaRealTotal > 0) {
+      reais.push({ entradas: s.entradaReal, saidas: s.saidaRealTotal });
+    }
+  }
+
+  // Média para projeção — últimos 3 meses ou média disponível
+  const base = reais.slice(-3);
+  const mediaEntrada = base.length ? base.reduce((a, b) => a + b.entradas, 0) / base.length : 0;
+  const mediaSaida = base.length ? base.reduce((a, b) => a + b.saidas, 0) / base.length : 0;
+
+  // Recorrências ativas — soma como base mínima
+  const recEntradas = state.recorrencias
+    .filter((r) => r.ativo && r.tipo === "entrada")
+    .reduce((a, b) => a + b.valor, 0);
+  const recSaidas = state.recorrencias
+    .filter((r) => r.ativo && r.tipo === "saida")
+    .reduce((a, b) => a + b.valor, 0);
+
+  const projEntrada = Math.max(mediaEntrada, recEntradas);
+  const projSaida = Math.max(mediaSaida, recSaidas);
+
+  const pontos: PontoProjecao[] = [];
+  let saldoAcum = 0;
+
+  for (let offset = -5; offset <= 6; offset++) {
+    const d = new Date(anoAtual, mesAtualIdx + offset, 1);
+    const idx = d.getMonth();
+    const ano = d.getFullYear();
+    const mesKey = MONTHS[idx].key;
+
+    let entradas = 0;
+    let saidas = 0;
+    let fonte: PontoProjecao["fonte"] = "projetado";
+
+    if (ano === state.ano && offset <= 0) {
+      const s = monthSummary(state, mesKey);
+      entradas = s.entradaReal;
+      saidas = s.saidaRealTotal;
+      if (entradas > 0 || saidas > 0) fonte = "real";
+      else {
+        entradas = projEntrada;
+        saidas = projSaida;
+      }
+    } else {
+      entradas = projEntrada;
+      saidas = projSaida;
+    }
+
+    const saldoMes = entradas - saidas;
+    saldoAcum += saldoMes;
+
+    pontos.push({
+      mes: `${MONTHS[idx].short}/${String(ano).slice(-2)}`,
+      mesKey,
+      ano,
+      entradas,
+      saidas,
+      saldoMes,
+      saldoAcumulado: saldoAcum,
+      fonte,
+    });
+  }
+
+  return pontos;
+}
+
+// ============= Custo essencial mensal (pra reserva) =============
+
+/** Soma o estimado de essenciais no mês, ou média se mês vazio. */
+export function custoEssencialMensal(state: FinanceState, mes: MonthKey): number {
+  const s = monthSummary(state, mes);
+  if (s.essencialEstimado > 0) return s.essencialEstimado;
+  // Fallback: média dos meses que tenham estimativa
+  const meses = MONTHS.map((m) => monthSummary(state, m.key).essencialEstimado).filter((v) => v > 0);
+  if (!meses.length) return 0;
+  return meses.reduce((a, b) => a + b, 0) / meses.length;
+}
