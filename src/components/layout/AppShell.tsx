@@ -12,7 +12,10 @@ import {
   Home,
   BarChart3,
   Calendar,
+  ShieldCheck,
+  Rocket,
 } from "lucide-react";
+
 import { type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
@@ -178,6 +181,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink to="/metas" icon={Target}>Metas</NavLink>
             <NavLink to="/recorrencias" icon={Repeat}>Recorrências</NavLink>
             <NavLink to="/dividas" icon={Snowflake}>Bola de Neve</NavLink>
+            <NavLink to="/reserva" icon={ShieldCheck}>Reserva de emergência</NavLink>
+            <NavLink to="/independencia" icon={Rocket}>Independência financeira</NavLink>
+
 
             <GroupLabel>Sistema</GroupLabel>
             <NavLink to="/configuracoes" icon={Settings}>Configurações</NavLink>
