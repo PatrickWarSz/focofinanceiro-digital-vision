@@ -1,67 +1,75 @@
-Vou reestruturar o app em três frentes pra resolver o que você apontou: navegação confusa, mês errado por acidente, e metas desconectadas dos lançamentos.
+# Plano: FocoFinanceiro → SaaS TOP
 
-## 1. Navegação — sair da bagunça
+## O que a planilha faz e ainda não temos (ou temos fraco)
 
-**Sidebar desktop reorganizada em grupos claros, sem lista de 12 meses fixa:**
+| Módulo da planilha | Status hoje | Ação |
+|---|---|---|
+| Controle de fatura do cartão (valor meses anteriores + atual + pago, por mês, por cartão) | Parcial (só gasto no cartão) | Refazer com fluxo dedicado de fatura |
+| Situação da saída (à vista × cartão) | Ausente | Card no mês com split visual |
+| Reserva de Emergência (custo essencial × 6 meses + simulador c/ juros compostos) | Ausente | Módulo novo `/reserva` |
+| Simulador de Independência Financeira (patrimônio × renda passiva) | Ausente | Módulo novo `/independencia` |
+| Comparador de rendimento (Selic/CDB/Poupança/etc) | Ausente | Widget dentro de Reserva/Independência |
+| Metas com foto/capa | Só cor | Adicionar upload de imagem |
+| Relatório anual (top gastos, categorias, dívidas pagas, contribuições) | Simples | Reforçar com rankings e comparativos mês a mês |
 
-```text
-PRINCIPAL
-  Início (mês atual)
-  Coach IA
-  Calendário
-  Relatório anual
+## Diferenciais para virar "EU PRECISO DISSO"
 
-PLANEJAMENTO
-  Metas
-  Recorrências
-  Bola de Neve
+1. **Modo "Fecho do mês"** — wizard de 60s no fim do mês: revisar fatura, categorizar pendentes, alocar sobra em metas/reserva/dívidas (o app sugere onde colocar via IA).
+2. **Health Score financeiro** (0–100) no topo do dashboard, calculado a partir de: taxa de poupança, cobertura da reserva, % comprometido com dívidas, aderência ao plano. Aparece com badge de evolução mês a mês.
+3. **Projeção de 12 meses** — gráfico do saldo projetado usando recorrências + metas + snowball (mostra "se você seguir o plano, em dez/2026 terá R$ X").
+4. **Alertas inteligentes** — passou do estimado em X categoria, fatura fechando em N dias, meta atrasada, reserva abaixo do ideal.
+5. **Import CSV de extrato bancário** (Nubank/Itaú/Bradesco) com categorização automática por regras + IA.
+6. **Compartilhar meta** (link público read-only da meta com progresso — viraliza).
+7. **Exportar relatório PDF mensal** com marca própria.
 
-SISTEMA
-  Configurações
-```
+## Escopo desta rodada (o que vou entregar agora)
 
-- A lista JAN…DEZ some da lateral. Não vai mais existir "clicar em Julho e cadastrar no mês errado".
-- Os meses viram um **seletor de mês no topo da tela do mês** (chevron ‹ Junho 2026 › + dropdown com os 12 meses do ano). Sempre destacando qual mês está aberto, com selo "Mês atual" quando for hoje.
-- Ao clicar em "Início", cai direto no **mês atual** (não mais no relatório anual). Relatório anual vira uma aba secundária.
+Prioridade em impacto visível + fidelidade à planilha:
 
-**Mobile:** bottom nav continua com 5 atalhos, mas troco "Contas" por "Mês" pra deixar explícito que é o mês corrente.
+### 1. Fatura de cartão dedicada (planilha fiel)
+- Nova aba no mês: por cartão → `valor meses anteriores` + `valor atual (fatura)` + `valor pago`
+- Deriva do controle de gastos no cartão + pagamentos manuais
+- Card "Situação da saída" no mês: total, à vista, no cartão
 
-## 2. Tela única do mês, sem erro de contexto
+### 2. Reserva de Emergência (`/reserva`)
+- Input: custos essenciais do mês (auto-preenchido do planejamento)
+- Meta: 3/6/12 meses (usuário escolhe)
+- Simulador c/ juros compostos: capital inicial + contribuição mensal + rentabilidade a.m → tempo p/ atingir
+- Comparador embutido: Selic, CDB 100% CDI, Poupança, Caixinha Nubank
 
-- Rota `/` passa a renderizar o **mês atual** automaticamente (redireciona pra `/mes/<mes-atual>`).
-- Cabeçalho grande com **nome do mês + ano + selo "Mês atual" / "Passado" / "Futuro"** em cor diferente pra você nunca se confundir.
-- Botões ‹ Anterior / Próximo › ao lado do nome, e dropdown de mês pra pular direto.
-- Se você estiver num mês que não é o atual, aparece um botão pequeno **"Voltar pro mês atual"** persistente.
+### 3. Independência Financeira (`/independencia`)
+- Custo de vida essencial (mês) + idade atual + idade de aposentadoria + rentabilidade média
+- Calcula: patrimônio necessário, contribuição mensal necessária, projeção com juros compostos
+- Gráfico de acumulação ao longo dos anos
 
-## 3. Onboarding e primeira impressão
+### 4. Health Score no dashboard mensal
+- Cálculo transparente (usuário clica e vê a fórmula)
+- Componentes: poupança, reserva, dívidas, aderência ao plano
+- Cor + delta vs. mês anterior
 
-Ao abrir o app pela primeira vez (ou quando o mês está vazio), a tela mostra um **guia visível de 3 passos** direto no corpo da página (não modal escondido):
+### 5. Projeção 12 meses no `/ano`
+- Linha de saldo projetado usando recorrências ativas + snowball + aportes de meta
 
-1. Cadastre suas entradas previstas
-2. Defina os gastos essenciais
-3. Registre o primeiro lançamento
+### 6. Meta com capa (foto)
+- Upload local (Supabase Storage se disponível, senão base64 comprimido)
 
-Cada passo com um botão de ação que abre exatamente o campo certo. Some assim que preenchido.
+### 7. Polimento
+- Consolidar navegação lateral por seções claras (já feito em parte)
+- Empty states com CTA direto pro módulo relevante
+- Skeleton loaders nos módulos pesados
 
-## 4. Metas conectadas aos lançamentos (o bug funcional)
+## Fora desta rodada (deixo para próxima se topar)
 
-Hoje "Metas" é uma tela isolada. Vou conectar:
+- Import de CSV bancário (precisa parser por banco)
+- Alertas via push notification (precisa VAPID + service worker)
+- Compartilhar meta pública (precisa rota pública + Supabase policy)
+- Export PDF mensal (biblioteca pesada, faço se pedir)
+- Modo Fecho do Mês (wizard) — depende dos módulos acima estarem prontos
 
-- No `TransactionSheet` (Novo lançamento), quando o tipo for **saída** e a categoria for do grupo **"contribuição"** (ou marcada como aporte), aparece um novo campo **"Meta destino"** com dropdown das metas ativas.
-- Ao salvar, o valor é somado ao `guardado` da meta escolhida automaticamente.
-- Na tela de Metas, cada meta mostra **histórico de aportes** (data, valor, mês de origem) além do progresso.
-- Quando reverter/excluir o lançamento, o aporte é desfeito da meta.
-- Bola de Neve ganha o mesmo tratamento: lançamento de saída em categoria "pagamento" com dropdown opcional "Dívida destino" que baixa o saldo da dívida escolhida.
+## Notas técnicas
+- Todos os cálculos financeiros ficam em `src/lib/finance/calculations.ts` (puro, testável)
+- Novos tipos em `types.ts`: `Fatura`, `ReservaConfig`, `IndependenciaConfig`, `Meta.capaUrl`
+- Store estende com `faturas[]`, `reservaConfig`, `independenciaConfig`, persistindo em Supabase quando logado
+- Nenhuma quebra nos dados existentes (migrations opcionais com defaults)
 
-## Detalhes técnicos
-
-- `AppShell.tsx`: remover bloco "Meses", reagrupar NavLinks em seções com título. Adicionar componente `MonthSwitcher` reutilizável.
-- `routes/index.tsx`: virar redirect pro mês atual usando `beforeLoad` e `redirect()` do TanStack Router. Relatório anual move pra `/ano` (novo arquivo).
-- `routes/mes.$mes.tsx`: header ganha `MonthSwitcher` + selo de status; botão "Voltar pro mês atual" quando aplicável.
-- `lib/finance/types.ts`: `Transaction` ganha campos opcionais `goalId?: string` e `snowballDebtId?: string`.
-- `lib/finance/store.tsx`: `addTransaction`/`removeTransaction` atualizam `metas[i].guardado` e `snowball[i].pagamentos` quando o vínculo existe.
-- `components/finance/TransactionSheet.tsx`: campos condicionais de meta/dívida quando a categoria é aporte/pagamento.
-- `routes/metas.tsx`: card de cada meta mostra lista dos últimos aportes vindos de lançamentos.
-- Onboarding inline substitui o modal atual em `components/finance/Onboarding.tsx` — vira um checklist no topo do mês.
-
-Nada de mudança em backend/assinatura/auth.
+Confirma que posso tocar essas 7 entregas nesta rodada? Se quiser mudar prioridade (ex: começar por Health Score + Projeção antes de Reserva/Independência), me diz.
