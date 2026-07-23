@@ -154,8 +154,7 @@ export const chatWithCoach = createServerFn({ method: "POST" })
     ];
 
     const content = await lovableAiChat({
-      apiKey: key,
-      model: "google/gemini-3-flash-preview",
+      model: "google/gemini-2.5-flash",
       messages,
       temperature: 0.7,
     });

@@ -94,8 +94,7 @@ ${data.historicoUltimosMeses.map((h) => `- ${h.mes}: entrada R$${h.entrada.toFix
 Gere o relatório seguindo exatamente a estrutura dos três blocos.`;
 
     const content = await lovableAiChat({
-      apiKey: key,
-      model: "google/gemini-3-flash-preview",
+      model: "google/gemini-2.5-flash",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt },
