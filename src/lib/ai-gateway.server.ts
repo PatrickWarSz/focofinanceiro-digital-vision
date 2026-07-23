@@ -1,88 +1,71 @@
-// Server-only helper for Google Gemini API (direct).
-// Do NOT import from client code — only from `.functions.ts` handlers or other `.server.ts`.
+// Server-only helper para a Lovable AI Gateway.
+// Do NOT import from client code — só de `.functions.ts` handlers ou outros `.server.ts`.
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
 }
 
-/**
- * Chama a API do Gemini (Google AI Studio) diretamente, sem passar pelo gateway
- * da Lovable. Usa a env var GEMINI_API_KEY.
- *
- * Mantém o nome `lovableAiChat` apenas pra compatibilidade com o restante do código.
- */
-export async function lovableAiChat(opts: {
-  apiKey?: string; // ignorado — usamos GEMINI_API_KEY
+const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const DEFAULT_MODEL = "google/gemini-2.5-flash";
+
+interface ChatOpts {
+  apiKey?: string; // ignorado — sempre lemos LOVABLE_API_KEY
   model?: string;
   messages: ChatMessage[];
   temperature?: number;
-}): Promise<string> {
-  const key = process.env.GEMINI_API_KEY;
+  jsonMode?: boolean;
+}
+
+/**
+ * Chama o gateway da Lovable (compat OpenAI). Retorna o `content` da mensagem.
+ * Se `jsonMode`, pede response_format json_object.
+ */
+export async function lovableAiChat(opts: ChatOpts): Promise<string> {
+  const key = process.env.LOVABLE_API_KEY;
   if (!key) {
     throw new Error(
-      "GEMINI_API_KEY não configurada. Adicione a chave nas configurações do projeto.",
+      "LOVABLE_API_KEY não configurada. Habilite a IA da Lovable nas configurações do projeto.",
     );
   }
 
-  // Modelo default. Aceita qualquer ID válido do Gemini (ex: gemini-2.5-flash,
-  // gemini-2.5-pro, gemini-2.0-flash). Se vier um nome no formato antigo
-  // "google/gemini-...", removemos o prefixo.
-  let model = opts.model ?? "gemini-2.5-flash";
-  if (model.startsWith("google/")) model = model.slice("google/".length);
-  // Mapeia nomes preview antigos pro estável atual.
-  if (model.includes("gemini-3")) model = "gemini-2.5-flash";
+  let model = opts.model ?? DEFAULT_MODEL;
+  // Migração: nomes antigos (preview do Gemini) → estável suportado.
+  if (model.includes("gemini-3")) model = "google/gemini-2.5-flash";
+  if (!model.includes("/")) model = `google/${model}`;
 
-  // Separa system messages do histórico.
-  const systemParts = opts.messages
-    .filter((m) => m.role === "system")
-    .map((m) => m.content)
-    .join("\n\n");
-
-  const contents = opts.messages
-    .filter((m) => m.role !== "system")
-    .map((m) => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+  const body: Record<string, unknown> = {
     model,
-  )}:generateContent?key=${encodeURIComponent(key)}`;
+    messages: opts.messages,
+    temperature: opts.temperature ?? 0.5,
+  };
+  if (opts.jsonMode) body.response_format = { type: "json_object" };
 
-  const res = await fetch(url, {
+  const res = await fetch(GATEWAY_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...(systemParts
-        ? { systemInstruction: { role: "system", parts: [{ text: systemParts }] } }
-        : {}),
-      contents,
-      generationConfig: {
-        temperature: opts.temperature ?? 0.5,
-      },
-    }),
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
   });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     if (res.status === 429) {
-      throw new Error("Limite de uso do Gemini atingido. Tente novamente em alguns minutos.");
+      throw new Error("Muitas requisições à IA agora — tente daqui alguns segundos.");
+    }
+    if (res.status === 402) {
+      throw new Error("Créditos da IA esgotados. Adicione créditos nas configurações do workspace.");
     }
     if (res.status === 401 || res.status === 403) {
-      throw new Error("Chave do Gemini inválida ou sem permissão. Verifique a GEMINI_API_KEY.");
+      throw new Error("Chave da IA inválida ou sem permissão.");
     }
-    throw new Error(`Falha na API do Gemini (${res.status}): ${text.slice(0, 300)}`);
+    throw new Error(`Falha na IA (${res.status}): ${text.slice(0, 300)}`);
   }
 
   const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    choices?: { message?: { content?: string } }[];
   };
-
-  const text = data.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text ?? "")
-    .join("")
-    .trim();
-
-  return text ?? "";
+  return (data.choices?.[0]?.message?.content ?? "").trim();
 }
