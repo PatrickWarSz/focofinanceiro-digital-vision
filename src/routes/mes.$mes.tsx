@@ -8,6 +8,8 @@ import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
 import { calcHealthScore } from "@/lib/finance/calculations";
 
 import { TransactionSheet } from "@/components/finance/TransactionSheet";
+import { VoiceCapture } from "@/components/finance/VoiceCapture";
+import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { periodoKey } from "@/lib/finance/monthMap";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
@@ -41,6 +43,7 @@ import {
   Repeat,
   Snowflake,
   ExternalLink,
+  Mic,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -766,6 +769,7 @@ function MonthPage() {
   const next = MONTH_KEYS[(idx + 1) % 12];
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [planOpen, setPlanOpen] = useState(true);
 
@@ -869,12 +873,40 @@ function MonthPage() {
             >
               <Repeat className="size-3.5" /> Recorrências
             </button>
+            <Button
+              onClick={() => setVoiceOpen(true)}
+              variant="outline"
+              className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+              title="Lançar por voz ou texto natural"
+            >
+              <Mic className="size-4" /> Falar / Digitar
+            </Button>
             <Button onClick={() => { setEditing(null); setSheetOpen(true); }} className="ml-1 gap-1.5">
               <Plus className="size-4" /> Novo lançamento
             </Button>
           </div>
         </div>
       </div>
+
+      {/* Alertas inteligentes + sugestões */}
+      <div className="mb-6">
+        <SmartAlerts mes={mes} />
+      </div>
+
+      <VoiceCapture open={voiceOpen} onOpenChange={setVoiceOpen} mes={mes} />
+
+      {/* FAB mobile de voz */}
+      <button
+        onClick={() => setVoiceOpen(true)}
+        aria-label="Lançar por voz"
+        className="fixed bottom-20 right-4 z-30 grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform hover:scale-105 active:scale-95 md:hidden"
+        style={{ bottom: "calc(5rem + env(safe-area-inset-bottom))" }}
+      >
+        <Mic className="size-6" />
+      </button>
+
+      {/* placeholder pra manter parênteses fechados abaixo */}
+      <div className="hidden" />
 
       {hasNoCats && (
         <div className="mb-4">
