@@ -694,11 +694,16 @@ export function useFinance(): Ctx {
 export function monthSummary(state: FinanceState, mes: MonthKey) {
   const md = state.meses[mes];
   const cats = new Map(state.categorias.map((c) => [c.id, c]));
+  const periodo = periodoKey(state.ano, mes);
 
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
   const naoEssEstimado = md.naoEssenciais.reduce((a, b) => a + (b.estimado || 0), 0);
-  const dividasEstimado = md.debts.reduce((a, b) => a + (b.estimado || 0), 0);
+  const dividasEstimado =
+    md.debts.reduce((a, b) => a + (b.estimado || 0), 0) +
+    state.snowball
+      .filter((d) => d.valorAtual > 0 || (d.pagamentos[periodo] || 0) > 0)
+      .reduce((a, d) => a + (d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal), 0);
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
   const txByCat: Record<string, number> = {};
@@ -711,7 +716,11 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   for (const t of md.transactions) {
     txByCat[t.categoriaId] = (txByCat[t.categoriaId] || 0) + t.valor;
     if (t.tipo === "entrada") entradaReal += t.valor;
-    else {
+    else if (t.snowballDebtId) {
+      // Pagamento de dívida da Bola de Neve: entra no total via `dividasPagas`
+      // (somado direto de state.snowball.pagamentos). Não soma aqui de novo,
+      // senão o mesmo pagamento conta duas vezes no saldo do mês.
+    } else {
       saidaReal += t.valor;
       if (t.cardId) pagoNoCartao += t.valor;
       else pagoAVista += t.valor;
@@ -722,7 +731,9 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const realPorCategoria = (id: string) => txByCat[id] || 0;
 
   const faturaPaga = md.invoices.reduce((a, b) => a + (b.valorPago || 0), 0);
-  const dividasPagas = md.debts.reduce((a, b) => a + (b.valorPago || 0), 0);
+  const dividasPagas =
+    md.debts.reduce((a, b) => a + (b.valorPago || 0), 0) +
+    state.snowball.reduce((a, d) => a + (d.pagamentos[periodo] || 0), 0);
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
   const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {

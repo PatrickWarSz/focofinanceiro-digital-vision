@@ -9,6 +9,7 @@ import { calcHealthScore } from "@/lib/finance/calculations";
 
 import { TransactionSheet } from "@/components/finance/TransactionSheet";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
+import { periodoKey } from "@/lib/finance/monthMap";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,8 @@ import {
   Sparkles,
   Target,
   Repeat,
+  Snowflake,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -365,19 +368,46 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
 }
 
 function DividasBlock({ mes }: { mes: MonthKey }) {
-  const { state, addDebt, updateDebt, removeDebt } = useFinance();
+  const { state, addDebt, updateDebt, removeDebt, setSnowballPagamento } = useFinance();
   const md = state.meses[mes];
+  const periodo = periodoKey(state.ano, mes);
+
+  // Puxado automaticamente da Bola de Neve: toda dívida ainda em aberto,
+  // ou que teve pagamento registrado neste mês (mesmo já quitada depois).
+  // Fonte única de verdade = state.snowball; nada aqui é digitado à mão.
+  const snowballRows = state.snowball
+    .filter((d) => d.valorAtual > 0 || (d.pagamentos[periodo] || 0) > 0)
+    .sort((a, b) => a.valorAtual - b.valorAtual)
+    .map((d) => ({
+      debt: d,
+      parcela: d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal,
+      pago: d.pagamentos[periodo] || 0,
+    }));
+
+  const totalLinhas = snowballRows.length + md.debts.length;
+
   return (
     <Section
       title="Dívidas a pagar"
+      description="As da Bola de Neve entram sozinhas aqui — clique no valor pra marcar como pago. 'Avulsa' é só pra dívida fora do método."
       action={
-        <Button size="sm" variant="outline" onClick={() => addDebt(mes, { nome: "", estimado: 0, valorPago: 0 })}>
-          <Plus className="size-3.5" /> Adicionar
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => addDebt(mes, { nome: "", estimado: 0, valorPago: 0 })}
+        >
+          <Plus className="size-3.5" /> Avulsa
         </Button>
       }
     >
-      {md.debts.length === 0 ? (
-        <EmptyMsg>Sem dívidas registradas.</EmptyMsg>
+      {totalLinhas === 0 ? (
+        <EmptyMsg>
+          Sem dívidas neste mês.{" "}
+          <Link to="/dividas" className="text-primary hover:underline">
+            Cadastre na Bola de Neve
+          </Link>{" "}
+          ou adicione uma avulsa.
+        </EmptyMsg>
       ) : (
         <table className="w-full">
           <thead>
@@ -389,6 +419,42 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
+            {snowballRows.map(({ debt, parcela, pago }) => (
+              <tr key={`sb-${debt.id}`}>
+                <td className="px-1 py-1">
+                  <div className="flex items-center gap-1.5 px-2 text-sm">
+                    <Snowflake className="size-3.5 shrink-0 text-primary" />
+                    <span className="truncate">{debt.nome}</span>
+                  </div>
+                </td>
+                <td className="px-1 py-1 text-right">
+                  <MoneyText value={parcela} tone="muted" />
+                </td>
+                <td className="px-1 py-1">
+                  <button
+                    type="button"
+                    onClick={() => setSnowballPagamento(debt.id, periodo, pago > 0 ? 0 : parcela)}
+                    className={cn(
+                      "num h-9 w-full rounded-md border px-2 text-right text-sm transition-colors",
+                      pago > 0
+                        ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 font-medium text-[color:var(--color-success)]"
+                        : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    )}
+                  >
+                    {pago > 0 ? formatBRL(pago) : "marcar pago"}
+                  </button>
+                </td>
+                <td className="w-9 px-1 text-center">
+                  <Link
+                    to="/dividas"
+                    className="text-muted-foreground hover:text-primary"
+                    title="Ver na Bola de Neve"
+                  >
+                    <ExternalLink className="mx-auto size-3.5" />
+                  </Link>
+                </td>
+              </tr>
+            ))}
             {md.debts.map((d) => (
               <tr key={d.id}>
                 <td className="px-1 py-1">
@@ -396,14 +462,17 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                     value={d.nome}
                     onChange={(e) => updateDebt(mes, d.id, { nome: e.target.value })}
                     className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                    placeholder="Descrição"
+                    placeholder="Descrição (avulsa)"
                   />
                 </td>
                 <td className="px-1 py-1">
                   <NumberCell value={d.estimado} onChange={(n) => updateDebt(mes, d.id, { estimado: n })} />
                 </td>
                 <td className="px-1 py-1">
-                  <NumberCell value={d.valorPago} onChange={(n) => updateDebt(mes, d.id, { valorPago: n })} />
+                  <NumberCell
+                    value={d.valorPago}
+                    onChange={(n) => updateDebt(mes, d.id, { valorPago: n })}
+                  />
                 </td>
                 <td className="w-9 px-1">
                   <button
