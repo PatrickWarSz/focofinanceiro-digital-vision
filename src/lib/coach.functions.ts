@@ -138,13 +138,6 @@ USE esses números para personalizar. Se um número for zero/vazio, comente isso
 export const chatWithCoach = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => CoachInputSchema.parse(input))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) {
-      throw new Error(
-        "LOVABLE_API_KEY não configurada. Habilite a IA da Lovable nas configurações do projeto.",
-      );
-    }
-
     const contextoBlock = buildContextoBlock(data.contexto);
 
     const messages = [
