@@ -44,7 +44,8 @@ export async function lovableAiChat(opts: ChatOpts): Promise<string> {
   const res = await fetch(GATEWAY_URL, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${key}`,
+      "Lovable-API-Key": key,
+      "X-Lovable-AIG-SDK": "focofinanceiro-server-fetch",
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
