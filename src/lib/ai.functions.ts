@@ -64,13 +64,6 @@ Não invente valores. Se um campo for zero ou vazio, comente isso e sugira preen
 export const generateFinanceInsights = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => MonthDigestSchema.parse(input))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY;
-    if (!key) {
-      throw new Error(
-        "LOVABLE_API_KEY não configurada. Habilite a IA da Lovable nas configurações do projeto.",
-      );
-    }
-
     const userPrompt = `Digest financeiro do usuário (valores em R$):
 
 Mês de referência: ${data.mes}/${data.ano}
