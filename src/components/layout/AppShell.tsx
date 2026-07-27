@@ -14,6 +14,7 @@ import {
   Calendar,
   ShieldCheck,
   Rocket,
+  LayoutGrid,
 } from "lucide-react";
 
 import { type ReactNode } from "react";
@@ -92,9 +93,9 @@ function MobileBottomNav() {
   const items = [
     { to: "/mes/$mes", params: { mes: mesAtual }, icon: Home, label: "Mês", match: "/mes" },
     { to: "/metas", icon: Target, label: "Metas" },
-    { to: "/coach", icon: Sparkles, label: "Coach" },
+   { to: "/coach", icon: Sparkles, label: "Coach" },
     { to: "/ano", icon: BarChart3, label: "Ano" },
-    { to: "/configuracoes", icon: Settings, label: "Mais" },
+    { to: "/mais", icon: LayoutGrid, label: "Mais" },
   ] as const;
   return (
     <nav

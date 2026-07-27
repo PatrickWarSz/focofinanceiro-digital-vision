@@ -157,37 +157,70 @@ function EntradasBlock({ mes }: { mes: MonthKey }) {
       {cats.length === 0 ? (
         <EmptyMsg>Cadastre tipos de entrada em <CfgLink />.</EmptyMsg>
       ) : (
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-border">
-              <HeadCell>Tipo</HeadCell>
-              <HeadCell align="right">Estimado</HeadCell>
-              <HeadCell align="right">Real</HeadCell>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
+        <>
+          {/* Mobile: lista em cards (sem overflow horizontal) */}
+          <div className="grid gap-2 md:hidden">
             {cats.map((c) => {
               const est = md.entradas.find((r) => r.categoriaId === c.id)?.estimado ?? 0;
               const real = s.realPorCategoria(c.id);
               return (
-                <tr key={c.id}>
-                  <td className="px-2 py-1 text-sm">{c.nome}</td>
-                  <td className="px-1 py-1">
+                <div key={c.id} className="flex items-center gap-3 rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium text-foreground">{c.nome}</div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      Real: <MoneyText value={real} tone="muted" />
+                    </div>
+                  </div>
+                  <div className="w-28 shrink-0">
                     <NumberCell value={est} onChange={(n) => setEstimado(mes, "entradas", c.id, n)} highlight />
-                  </td>
-                  <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
-                </tr>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-border">
-              <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
-              <td className="px-2 py-2 text-right"><MoneyText value={s.entradaEstimada} tone="strong" /></td>
-              <td className="px-2 py-2 text-right"><MoneyText value={s.entradaReal} tone="strong" /></td>
-            </tr>
-          </tfoot>
-        </table>
+            <div className="mt-1 flex items-center justify-between border-t-2 border-border px-1 pt-3">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</span>
+              <div className="flex items-center gap-3">
+                <MoneyText value={s.entradaEstimada} tone="strong" />
+                <MoneyText value={s.entradaReal} tone="strong" />
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop: tabela original */}
+          <div className="hidden md:block">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border">
+                  <HeadCell>Tipo</HeadCell>
+                  <HeadCell align="right">Estimado</HeadCell>
+                  <HeadCell align="right">Real</HeadCell>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {cats.map((c) => {
+                  const est = md.entradas.find((r) => r.categoriaId === c.id)?.estimado ?? 0;
+                  const real = s.realPorCategoria(c.id);
+                  return (
+                    <tr key={c.id}>
+                      <td className="px-2 py-1 text-sm">{c.nome}</td>
+                      <td className="px-1 py-1">
+                        <NumberCell value={est} onChange={(n) => setEstimado(mes, "entradas", c.id, n)} highlight />
+                      </td>
+                      <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border">
+                  <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
+                  <td className="px-2 py-2 text-right"><MoneyText value={s.entradaEstimada} tone="strong" /></td>
+                  <td className="px-2 py-2 text-right"><MoneyText value={s.entradaReal} tone="strong" /></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
       )}
     </Section>
   );
@@ -217,45 +250,81 @@ function GastosBlock({
       {cats.length === 0 ? (
         <EmptyMsg>Cadastre categorias em <CfgLink />.</EmptyMsg>
       ) : (
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-border">
-              <HeadCell>Categoria</HeadCell>
-              <HeadCell align="right">Estimado</HeadCell>
-              <HeadCell align="right">Real</HeadCell>
-              <HeadCell align="right">Falta</HeadCell>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
+        <>
+          {/* Mobile: lista em cards (sem overflow horizontal) */}
+          <div className="grid gap-2 md:hidden">
             {cats.map((c) => {
               const est = md[grupo].find((r) => r.categoriaId === c.id)?.estimado ?? 0;
               const real = s.realPorCategoria(c.id);
               const falta = est - real;
               return (
-                <tr key={c.id}>
-                  <td className="px-2 py-1 text-sm">{c.nome}</td>
-                  <td className="px-1 py-1">
-                    <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
-                  </td>
-                  <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
-                  <td className="px-2 py-2 text-right">
-                    <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} />
-                  </td>
-                </tr>
+                <div key={c.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{c.nome}</div>
+                    <div className="w-28 shrink-0">
+                      <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
+                    </div>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>Real: <MoneyText value={real} tone="muted" /></span>
+                    <span>Falta: <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} /></span>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-          <tfoot>
-            <tr className="border-t-2 border-border">
-              <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
-              <td className="px-2 py-2 text-right"><MoneyText value={totalEst} tone="strong" /></td>
-              <td className="px-2 py-2 text-right"><MoneyText value={totalReal} tone="strong" /></td>
-              <td className="px-2 py-2 text-right">
+            <div className="mt-1 flex items-center justify-between border-t-2 border-border px-1 pt-3">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</span>
+              <div className="flex items-center gap-3">
+                <MoneyText value={totalEst} tone="strong" />
+                <MoneyText value={totalReal} tone="strong" />
                 <MoneyText value={totalEst - totalReal} tone={totalEst - totalReal >= 0 ? "good" : "bad"} />
-              </td>
-            </tr>
-          </tfoot>
-        </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop: tabela original */}
+          <div className="hidden md:block">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border">
+                  <HeadCell>Categoria</HeadCell>
+                  <HeadCell align="right">Estimado</HeadCell>
+                  <HeadCell align="right">Real</HeadCell>
+                  <HeadCell align="right">Falta</HeadCell>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {cats.map((c) => {
+                  const est = md[grupo].find((r) => r.categoriaId === c.id)?.estimado ?? 0;
+                  const real = s.realPorCategoria(c.id);
+                  const falta = est - real;
+                  return (
+                    <tr key={c.id}>
+                      <td className="px-2 py-1 text-sm">{c.nome}</td>
+                      <td className="px-1 py-1">
+                        <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
+                      </td>
+                      <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
+                      <td className="px-2 py-2 text-right">
+                        <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border">
+                  <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
+                  <td className="px-2 py-2 text-right"><MoneyText value={totalEst} tone="strong" /></td>
+                  <td className="px-2 py-2 text-right"><MoneyText value={totalReal} tone="strong" /></td>
+                  <td className="px-2 py-2 text-right">
+                    <MoneyText value={totalEst - totalReal} tone={totalEst - totalReal >= 0 ? "good" : "bad"} />
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
       )}
     </Section>
   );
@@ -327,44 +396,81 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
       ) : md.contributions.length === 0 ? (
         <EmptyMsg>Sem contribuições registradas.</EmptyMsg>
       ) : (
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-border">
-              <HeadCell>Meta</HeadCell>
-              <HeadCell align="right">Estimado</HeadCell>
-              <HeadCell align="right">Posto</HeadCell>
-              <HeadCell> </HeadCell>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
+        <>
+          {/* Mobile: lista em cards (sem overflow horizontal) */}
+          <div className="grid gap-2 md:hidden">
             {md.contributions.map((c) => (
-              <tr key={c.id}>
-                <td className="px-1 py-1">
+              <div key={c.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
+                <div className="flex items-center gap-2">
                   <Input
                     value={c.nome}
                     onChange={(e) => updateContribution(mes, c.id, { nome: e.target.value })}
-                    className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
+                    className="h-8 flex-1 border-transparent bg-transparent px-1 text-sm font-medium shadow-none focus-visible:border-input focus-visible:bg-background"
                     placeholder="Ex.: Reserva"
                   />
-                </td>
-                <td className="px-1 py-1">
-                  <NumberCell value={c.estimado} onChange={(n) => updateContribution(mes, c.id, { estimado: n })} />
-                </td>
-                <td className="px-1 py-1">
-                  <NumberCell value={c.valorPosto} onChange={(n) => updateContribution(mes, c.id, { valorPosto: n })} />
-                </td>
-                <td className="w-9 px-1">
                   <button
                     onClick={() => removeContribution(mes, c.id)}
-                    className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   >
                     <Trash2 className="size-4" />
                   </button>
-                </td>
-              </tr>
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Estimado</div>
+                    <NumberCell value={c.estimado} onChange={(n) => updateContribution(mes, c.id, { estimado: n })} />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Posto</div>
+                    <NumberCell value={c.valorPosto} onChange={(n) => updateContribution(mes, c.id, { valorPosto: n })} />
+                  </div>
+                </div>
+              </div>
             ))}
-          </tbody>
-        </table>
+          </div>
+
+          {/* Desktop: tabela original */}
+          <div className="hidden md:block">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border">
+                  <HeadCell>Meta</HeadCell>
+                  <HeadCell align="right">Estimado</HeadCell>
+                  <HeadCell align="right">Posto</HeadCell>
+                  <HeadCell> </HeadCell>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {md.contributions.map((c) => (
+                  <tr key={c.id}>
+                    <td className="px-1 py-1">
+                      <Input
+                        value={c.nome}
+                        onChange={(e) => updateContribution(mes, c.id, { nome: e.target.value })}
+                        className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
+                        placeholder="Ex.: Reserva"
+                      />
+                    </td>
+                    <td className="px-1 py-1">
+                      <NumberCell value={c.estimado} onChange={(n) => updateContribution(mes, c.id, { estimado: n })} />
+                    </td>
+                    <td className="px-1 py-1">
+                      <NumberCell value={c.valorPosto} onChange={(n) => updateContribution(mes, c.id, { valorPosto: n })} />
+                    </td>
+                    <td className="w-9 px-1">
+                      <button
+                        onClick={() => removeContribution(mes, c.id)}
+                        className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </Section>
   );
@@ -412,83 +518,150 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
           ou adicione uma avulsa.
         </EmptyMsg>
       ) : (
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-border">
-              <HeadCell>Descrição</HeadCell>
-              <HeadCell align="right">Estimado</HeadCell>
-              <HeadCell align="right">Pago</HeadCell>
-              <HeadCell> </HeadCell>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
+        <>
+          {/* Mobile: lista em cards (sem overflow horizontal) */}
+          <div className="grid gap-2 md:hidden">
             {snowballRows.map(({ debt, parcela, pago }) => (
-              <tr key={`sb-${debt.id}`}>
-                <td className="px-1 py-1">
-                  <div className="flex items-center gap-1.5 px-2 text-sm">
+              <div key={`sb-${debt.id}`} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
                     <Snowflake className="size-3.5 shrink-0 text-primary" />
-                    <span className="truncate">{debt.nome}</span>
+                    <span className="truncate text-sm font-medium text-foreground">{debt.nome}</span>
                   </div>
-                </td>
-                <td className="px-1 py-1 text-right">
-                  <MoneyText value={parcela} tone="muted" />
-                </td>
-                <td className="px-1 py-1">
+                  <Link to="/dividas" className="shrink-0 text-muted-foreground hover:text-primary" title="Ver na Bola de Neve">
+                    <ExternalLink className="size-3.5" />
+                  </Link>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted-foreground">
+                    Parcela: <MoneyText value={parcela} tone="muted" />
+                  </span>
                   <button
                     type="button"
                     onClick={() => setSnowballPagamento(debt.id, periodo, pago > 0 ? 0 : parcela)}
                     className={cn(
-                      "num h-9 w-full rounded-md border px-2 text-right text-sm transition-colors",
+                      "num h-8 shrink-0 rounded-md border px-3 text-right text-xs font-medium transition-colors",
                       pago > 0
-                        ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 font-medium text-[color:var(--color-success)]"
+                        ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 text-[color:var(--color-success)]"
                         : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
                     )}
                   >
                     {pago > 0 ? formatBRL(pago) : "marcar pago"}
                   </button>
-                </td>
-                <td className="w-9 px-1 text-center">
-                  <Link
-                    to="/dividas"
-                    className="text-muted-foreground hover:text-primary"
-                    title="Ver na Bola de Neve"
-                  >
-                    <ExternalLink className="mx-auto size-3.5" />
-                  </Link>
-                </td>
-              </tr>
+                </div>
+              </div>
             ))}
             {md.debts.map((d) => (
-              <tr key={d.id}>
-                <td className="px-1 py-1">
+              <div key={d.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
+                <div className="flex items-center gap-2">
                   <Input
                     value={d.nome}
                     onChange={(e) => updateDebt(mes, d.id, { nome: e.target.value })}
-                    className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
+                    className="h-8 flex-1 border-transparent bg-transparent px-1 text-sm font-medium shadow-none focus-visible:border-input focus-visible:bg-background"
                     placeholder="Descrição (avulsa)"
                   />
-                </td>
-                <td className="px-1 py-1">
-                  <NumberCell value={d.estimado} onChange={(n) => updateDebt(mes, d.id, { estimado: n })} />
-                </td>
-                <td className="px-1 py-1">
-                  <NumberCell
-                    value={d.valorPago}
-                    onChange={(n) => updateDebt(mes, d.id, { valorPago: n })}
-                  />
-                </td>
-                <td className="w-9 px-1">
                   <button
                     onClick={() => removeDebt(mes, d.id)}
-                    className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   >
                     <Trash2 className="size-4" />
                   </button>
-                </td>
-              </tr>
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Estimado</div>
+                    <NumberCell value={d.estimado} onChange={(n) => updateDebt(mes, d.id, { estimado: n })} />
+                  </div>
+                  <div>
+                    <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Pago</div>
+                    <NumberCell value={d.valorPago} onChange={(n) => updateDebt(mes, d.id, { valorPago: n })} />
+                  </div>
+                </div>
+              </div>
             ))}
-          </tbody>
-        </table>
+          </div>
+
+          {/* Desktop: tabela original */}
+          <div className="hidden md:block">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border">
+                  <HeadCell>Descrição</HeadCell>
+                  <HeadCell align="right">Estimado</HeadCell>
+                  <HeadCell align="right">Pago</HeadCell>
+                  <HeadCell> </HeadCell>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {snowballRows.map(({ debt, parcela, pago }) => (
+                  <tr key={`sb-${debt.id}`}>
+                    <td className="px-1 py-1">
+                      <div className="flex items-center gap-1.5 px-2 text-sm">
+                        <Snowflake className="size-3.5 shrink-0 text-primary" />
+                        <span className="truncate">{debt.nome}</span>
+                      </div>
+                    </td>
+                    <td className="px-1 py-1 text-right">
+                      <MoneyText value={parcela} tone="muted" />
+                    </td>
+                    <td className="px-1 py-1">
+                      <button
+                        type="button"
+                        onClick={() => setSnowballPagamento(debt.id, periodo, pago > 0 ? 0 : parcela)}
+                        className={cn(
+                          "num h-9 w-full rounded-md border px-2 text-right text-sm transition-colors",
+                          pago > 0
+                            ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 font-medium text-[color:var(--color-success)]"
+                            : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                        )}
+                      >
+                        {pago > 0 ? formatBRL(pago) : "marcar pago"}
+                      </button>
+                    </td>
+                    <td className="w-9 px-1 text-center">
+                      <Link
+                        to="/dividas"
+                        className="text-muted-foreground hover:text-primary"
+                        title="Ver na Bola de Neve"
+                      >
+                        <ExternalLink className="mx-auto size-3.5" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+                {md.debts.map((d) => (
+                  <tr key={d.id}>
+                    <td className="px-1 py-1">
+                      <Input
+                        value={d.nome}
+                        onChange={(e) => updateDebt(mes, d.id, { nome: e.target.value })}
+                        className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
+                        placeholder="Descrição (avulsa)"
+                      />
+                    </td>
+                    <td className="px-1 py-1">
+                      <NumberCell value={d.estimado} onChange={(n) => updateDebt(mes, d.id, { estimado: n })} />
+                    </td>
+                    <td className="px-1 py-1">
+                      <NumberCell
+                        value={d.valorPago}
+                        onChange={(n) => updateDebt(mes, d.id, { valorPago: n })}
+                      />
+                    </td>
+                    <td className="w-9 px-1">
+                      <button
+                        onClick={() => removeDebt(mes, d.id)}
+                        className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </Section>
   );
