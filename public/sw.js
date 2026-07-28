@@ -30,6 +30,7 @@ self.addEventListener("install", (event) => {
     caches
       .open(SHELL_CACHE)
       .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(() => self.skipWaiting())
       .catch((err) => console.error("[SW] Falha no precache:", err)),
   );
 });
@@ -48,14 +49,6 @@ self.addEventListener("activate", (event) => {
       )
       .then(() => self.clients.claim()),
   );
-});
-
-// Permite que a UI dispare a ativação de uma versão nova sem forçar reload
-// automático — quem decide é o usuário, via toast "Atualizar".
-self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") {
-    self.skipWaiting();
-  }
 });
 
 function isStaticAsset(url) {

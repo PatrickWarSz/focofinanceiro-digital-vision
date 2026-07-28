@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import { Download, X } from "lucide-react";
 
-import {
-  registerServiceWorker,
-  activateWaitingServiceWorker,
-} from "@/lib/pwa/registerServiceWorker";
+import { registerServiceWorker } from "@/lib/pwa/registerServiceWorker";
 
 const IOS_HINT_DISMISSED_KEY = "focofinanceiro:ios-install-hint:v1";
 
@@ -27,10 +23,10 @@ function isStandalone(): boolean {
 }
 
 /**
- * Monta o SW, oferece atualização quando há versão nova, e mostra o CTA de
- * instalação nativo (Android/desktop) ou a dica manual (iOS Safari, que não
- * suporta beforeinstallprompt). Renderiza apenas overlays flutuantes — nunca
- * bloqueia a árvore de UI principal.
+ * Registra o SW (atualização 100% automática, sem interação do usuário) e
+ * mostra o CTA de instalação nativo (Android/desktop) ou a dica manual (iOS
+ * Safari, que não suporta beforeinstallprompt). Renderiza apenas overlays
+ * flutuantes — nunca bloqueia a árvore de UI principal.
  */
 export function PwaManager() {
   const [installPromptEvent, setInstallPromptEvent] =
@@ -38,15 +34,7 @@ export function PwaManager() {
   const [showIosHint, setShowIosHint] = useState(false);
 
   useEffect(() => {
-    registerServiceWorker(() => {
-      toast("Nova versão do FocoFinanceiro disponível", {
-        duration: Infinity,
-        action: {
-          label: "Atualizar",
-          onClick: () => activateWaitingServiceWorker(),
-        },
-      });
-    });
+    registerServiceWorker();
 
     function handleBeforeInstallPrompt(event: Event) {
       event.preventDefault();
@@ -95,7 +83,7 @@ export function PwaManager() {
         <button
           onClick={handleInstallClick}
           style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
-          className="fixed right-4 z-50 flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/30 transition-transform active:scale-95 md:hidden"
+          className="fixed left-4 z-40 flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-lg shadow-primary/30 transition-transform active:scale-95 md:hidden"
         >
           <Download className="size-4" />
           Instalar app
@@ -105,7 +93,7 @@ export function PwaManager() {
       {showIosHint && (
         <div
           style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
-          className="fixed inset-x-4 z-50 rounded-xl border border-border bg-card p-4 shadow-xl md:hidden"
+          className="fixed left-4 right-20 z-40 rounded-xl border border-border bg-card p-4 shadow-xl md:hidden"
         >
           <div className="flex items-start justify-between gap-3">
             <div>

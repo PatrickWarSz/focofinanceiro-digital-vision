@@ -15,7 +15,6 @@ import { FinanceProvider } from "@/lib/finance/store";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { PwaManager } from "@/components/pwa/PwaManager";
-import { PwaManager } from "@/components/pwa/PwaManager";
 
 function NotFoundComponent() {
   return (

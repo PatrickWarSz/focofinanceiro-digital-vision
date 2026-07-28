@@ -175,6 +175,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "ss01", "ss02";
+    overflow-x: hidden;
   }
 
   .font-mono,

@@ -964,25 +964,25 @@ function MonthPage() {
             <Link
               to="/mes/$mes"
               params={{ mes: prev }}
-              className="grid size-10 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="grid size-10 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Mês anterior"
               title={`Ir para ${MONTHS.find((m) => m.key === prev)?.label}`}
             >
               <ChevronLeft className="size-4" />
             </Link>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <select
                   value={mes}
                   onChange={(e) => { window.location.assign(`/mes/${e.target.value}`); }}
-                  className="cursor-pointer rounded-md border-0 bg-transparent p-0 pr-6 font-display text-2xl font-semibold tracking-tight text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 md:text-3xl"
+                  className="cursor-pointer rounded-md border-0 bg-transparent p-0 pr-6 font-display text-xl font-semibold tracking-tight text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 md:text-3xl"
                   aria-label="Selecionar mês"
                 >
                   {MONTHS.map((m) => (
                     <option key={m.key} value={m.key}>{m.label}</option>
                   ))}
                 </select>
-                <span className="font-display text-2xl font-semibold text-muted-foreground md:text-3xl">
+                <span className="font-display text-xl font-semibold text-muted-foreground md:text-3xl">
                   {state.ano}
                 </span>
                 <span
@@ -1007,7 +1007,7 @@ function MonthPage() {
             <Link
               to="/mes/$mes"
               params={{ mes: next }}
-              className="grid size-10 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="grid size-10 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Próximo mês"
               title={`Ir para ${MONTHS.find((m) => m.key === next)?.label}`}
             >
