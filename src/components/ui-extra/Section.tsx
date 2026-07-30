@@ -15,7 +15,7 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={cn("rounded-lg border border-border bg-card", className)}>
+    <section className={cn("min-w-0 overflow-x-hidden rounded-lg border border-border bg-card", className)}>
       <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
