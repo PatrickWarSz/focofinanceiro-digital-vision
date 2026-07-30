@@ -164,14 +164,12 @@ function EntradasBlock({ mes }: { mes: MonthKey }) {
               const est = md.entradas.find((r) => r.categoriaId === c.id)?.estimado ?? 0;
               const real = s.realPorCategoria(c.id);
               return (
-                <div key={c.id} className="flex items-center gap-3 rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-foreground">{c.nome}</div>
-                    <div className="mt-0.5 text-[11px] text-muted-foreground">
-                      Real: <MoneyText value={real} tone="muted" />
-                    </div>
+                <div key={c.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
+                  <div className="truncate text-sm font-medium text-foreground">{c.nome}</div>
+                  <div className="mt-1 text-[11px] text-muted-foreground">
+                    Real: <MoneyText value={real} tone="muted" />
                   </div>
-                  <div className="w-28 shrink-0">
+                  <div className="mt-2">
                     <NumberCell value={est} onChange={(n) => setEstimado(mes, "entradas", c.id, n)} highlight />
                   </div>
                 </div>
@@ -259,15 +257,13 @@ function GastosBlock({
               const falta = est - real;
               return (
                 <div key={c.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
-                  <div className="flex items-center gap-3">
-                    <div className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{c.nome}</div>
-                    <div className="w-28 shrink-0">
-                      <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
-                    </div>
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="truncate text-sm font-medium text-foreground">{c.nome}</div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
                     <span>Real: <MoneyText value={real} tone="muted" /></span>
                     <span>Falta: <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} /></span>
+                  </div>
+                  <div className="mt-2">
+                    <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
                   </div>
                 </div>
               );
