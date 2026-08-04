@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as ReservaRouteImport } from './routes/reserva'
 import { Route as RecorrenciasRouteImport } from './routes/recorrencias'
 import { Route as MetasRouteImport } from './routes/metas'
+import { Route as MaisRouteImport } from './routes/mais'
 import { Route as IndependenciaRouteImport } from './routes/independencia'
 import { Route as DividasRouteImport } from './routes/dividas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
@@ -34,6 +35,11 @@ const RecorrenciasRoute = RecorrenciasRouteImport.update({
 const MetasRoute = MetasRouteImport.update({
   id: '/metas',
   path: '/metas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MaisRoute = MaisRouteImport.update({
+  id: '/mais',
+  path: '/mais',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndependenciaRoute = IndependenciaRouteImport.update({
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
   '/independencia': typeof IndependenciaRoute
+  '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/reserva': typeof ReservaRoute
@@ -98,6 +105,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
   '/independencia': typeof IndependenciaRoute
+  '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/reserva': typeof ReservaRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
   '/independencia': typeof IndependenciaRoute
+  '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/reserva': typeof ReservaRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/dividas'
     | '/independencia'
+    | '/mais'
     | '/metas'
     | '/recorrencias'
     | '/reserva'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/dividas'
     | '/independencia'
+    | '/mais'
     | '/metas'
     | '/recorrencias'
     | '/reserva'
@@ -153,6 +164,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/dividas'
     | '/independencia'
+    | '/mais'
     | '/metas'
     | '/recorrencias'
     | '/reserva'
@@ -167,6 +179,7 @@ export interface RootRouteChildren {
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   DividasRoute: typeof DividasRoute
   IndependenciaRoute: typeof IndependenciaRoute
+  MaisRoute: typeof MaisRoute
   MetasRoute: typeof MetasRoute
   RecorrenciasRoute: typeof RecorrenciasRoute
   ReservaRoute: typeof ReservaRoute
@@ -194,6 +207,13 @@ declare module '@tanstack/react-router' {
       path: '/metas'
       fullPath: '/metas'
       preLoaderRoute: typeof MetasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mais': {
+      id: '/mais'
+      path: '/mais'
+      fullPath: '/mais'
+      preLoaderRoute: typeof MaisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/independencia': {
@@ -263,6 +283,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesRoute: ConfiguracoesRoute,
   DividasRoute: DividasRoute,
   IndependenciaRoute: IndependenciaRoute,
+  MaisRoute: MaisRoute,
   MetasRoute: MetasRoute,
   RecorrenciasRoute: RecorrenciasRoute,
   ReservaRoute: ReservaRoute,

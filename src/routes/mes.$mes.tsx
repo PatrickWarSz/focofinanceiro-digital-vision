@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Section } from "@/components/ui-extra/Section";
 import { LedgerHero } from "@/components/finance/LedgerHero";
+import { CaixaAtualCard } from "@/components/finance/CaixaAtualCard";
+
 import { DailyChart } from "@/components/finance/DailyChart";
 import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
 import { calcHealthScore } from "@/lib/finance/calculations";
@@ -1168,6 +1170,17 @@ function MonthPage() {
         saldoEstimado={s.saldoEstimado}
         saldoReal={s.saldoReal}
       />
+
+      {/* Caixa atual — o dinheiro que existe de verdade na conta hoje */}
+      <div className="mt-4">
+        <CaixaAtualCard
+          ano={state.ano}
+          mes={mes}
+          aReceber={Math.max(0, s.entradaEstimada - s.entradaReal)}
+          aPagar={Math.max(0, s.saidaEstimadaTotal - s.saidaRealTotal)}
+        />
+      </div>
+
 
       {/* Health Score do mês */}
       <div className="mt-4">
