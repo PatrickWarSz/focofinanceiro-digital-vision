@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader, Section } from "@/components/ui-extra/Section";
 import { useFinance } from "@/lib/finance/store";
-import { MONTHS, CATEGORY_COLORS } from "@/lib/finance/types";
+import { MONTHS, CATEGORY_COLORS, type SnowballDebt } from "@/lib/finance/types";
+import { DebtPaymentDialog } from "@/components/finance/DebtPaymentDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,8 +39,8 @@ export const Route = createFileRoute("/dividas")({
 });
 
 function DividasPage() {
-  const { state, addSnowball, updateSnowball, removeSnowball, setSnowballPagamento } =
-    useFinance();
+  const { state, addSnowball, updateSnowball, removeSnowball } = useFinance();
+  const [pagando, setPagando] = useState<{ debt: SnowballDebt; parcela: number; mes?: string } | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
@@ -384,7 +385,7 @@ function DividasPage() {
                 <div className="px-4 py-3">
                   <div className="mb-2 flex items-center justify-between">
                     <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                      Pagamentos {state.ano} · clique no mês pra marcar como pago
+                      Pagamentos {state.ano} · clique no mês pra registrar valor real, pagar a mais/menos ou lançar juros
                     </div>
                     {isFocus && parcelaLiberada > 0 && (
                       <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
@@ -400,17 +401,13 @@ function DividasPage() {
                       return (
                         <button
                           key={m.key}
-                          onClick={() => {
-                            if (pagoMes) {
-                              setSnowballPagamento(d.id, key, 0);
-                            } else {
-                              setSnowballPagamento(d.id, key, parcela);
-                            }
-                          }}
+                          onClick={() =>
+                            setPagando({ debt: d, parcela, mes: `${key}-05` })
+                          }
                           title={
                             pagoMes
-                              ? `${m.label}: ${formatBRL(valor)} — clique para desfazer`
-                              : `${m.label}: marcar parcela de ${formatBRL(parcela)}`
+                              ? `${m.label}: ${formatBRL(valor)} pago — clique para registrar outro lançamento`
+                              : `${m.label}: registrar pagamento (estimado ${formatBRL(parcela)})`
                           }
                           className={
                             "flex flex-col items-center gap-1 rounded-md border px-1.5 py-2 text-[10px] font-medium transition-colors " +
@@ -475,6 +472,14 @@ function DividasPage() {
           </div>
         )}
       </div>
+
+      <DebtPaymentDialog
+        debt={pagando?.debt ?? null}
+        parcela={pagando?.parcela ?? 0}
+        dataSugerida={pagando?.mes}
+        open={!!pagando}
+        onOpenChange={(v) => !v && setPagando(null)}
+      />
     </AppShell>
   );
 }
