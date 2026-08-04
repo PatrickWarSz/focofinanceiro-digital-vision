@@ -354,16 +354,33 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (t.snowballDebtId && t.tipo === "saida") {
           const debt = state.snowball.find((d) => d.id === t.snowballDebtId);
           if (debt) {
-            const periodo = periodoKey(state.ano, mes);
-            const prev = debt.pagamentos[periodo] || 0;
-            const pagamentos = { ...debt.pagamentos, [periodo]: prev + t.valor };
-            const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
-            const valorAtual = Math.max(0, debt.valorInicial - totalPago);
-            _setState((s) => ({
-              ...s,
-              snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, pagamentos, valorAtual } : d)),
-            }));
-            sync(snowballApi.setPagamento(debt.id, pagamentos, valorAtual), "addTransaction.snowball");
+            // A transação já existe: aqui só criamos o lançamento no livro-razão
+            // apontando pra ela (sem gerar saída duplicada).
+            void snowballLedgerApi
+              .registrar({
+                dividaId: debt.id,
+                tipo: "pagamento",
+                valor: t.valor,
+                data: t.data,
+                transacaoId: id,
+                valorEsperado: debt.prazoMeses > 0 ? debt.valorInicial / debt.prazoMeses : debt.minMensal,
+              })
+              .then(({ lancamento, valorAtual }) => {
+                _setState((s) => ({
+                  ...s,
+                  snowball: s.snowball.map((d) =>
+                    d.id === debt.id
+                      ? {
+                          ...d,
+                          valorAtual,
+                          lancamentos: [...d.lancamentos, lancamento],
+                          pagamentos: pagamentosFromLedger([...d.lancamentos, lancamento]),
+                        }
+                      : d,
+                  ),
+                }));
+              })
+              .catch((e) => console.error("[finance] addTransaction.snowball", e));
           }
         }
       },
@@ -410,19 +427,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (antiga?.snowballDebtId && antiga.tipo === "saida") {
           const debt = state.snowball.find((d) => d.id === antiga.snowballDebtId);
           if (debt) {
-            const periodo = periodoKey(state.ano, mes);
-            const prev = debt.pagamentos[periodo] || 0;
-            const novoValor = Math.max(0, prev - antiga.valor);
-            const pagamentos = { ...debt.pagamentos };
-            if (novoValor > 0) pagamentos[periodo] = novoValor;
-            else delete pagamentos[periodo];
-            const totalPago = Object.values(pagamentos).reduce((a, b) => a + b, 0);
-            const valorAtual = Math.max(0, debt.valorInicial - totalPago);
-            _setState((s) => ({
-              ...s,
-              snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, pagamentos, valorAtual } : d)),
-            }));
-            sync(snowballApi.setPagamento(debt.id, pagamentos, valorAtual), "removeTransaction.snowball");
+            void snowballLedgerApi
+              .remover({ transacaoId: id, apagarTransacao: false })
+              .then((valorAtual) => {
+                _setState((s) => ({
+                  ...s,
+                  snowball: s.snowball.map((d) => {
+                    if (d.id !== debt.id) return d;
+                    const lancamentos = d.lancamentos.filter((l) => l.transacaoId !== id);
+                    return {
+                      ...d,
+                      lancamentos,
+                      pagamentos: pagamentosFromLedger(lancamentos),
+                      valorAtual: valorAtual ?? d.valorAtual,
+                    };
+                  }),
+                }));
+              })
+              .catch((e) => console.error("[finance] removeTransaction.snowball", e));
           }
         }
       },
