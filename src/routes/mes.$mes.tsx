@@ -1169,6 +1169,17 @@ function MonthPage() {
         saldoReal={s.saldoReal}
       />
 
+      {/* Caixa atual — o dinheiro que existe de verdade na conta hoje */}
+      <div className="mt-4">
+        <CaixaAtualCard
+          ano={state.ano}
+          mes={mes}
+          aReceber={Math.max(0, s.entradaEstimada - s.entradaReal)}
+          aPagar={Math.max(0, s.saidaEstimadaTotal - s.saidaRealTotal)}
+        />
+      </div>
+
+
       {/* Health Score do mês */}
       <div className="mt-4">
         <HealthScoreCard score={calcHealthScore(state, mes)} />
