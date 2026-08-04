@@ -1,6 +1,40 @@
 import { supabase as supabaseClient } from "@/lib/supabase";
-import { MONTHS, type MonthKey, type FinanceState, type MonthData } from "./types";
+import {
+  MONTHS,
+  type MonthKey,
+  type FinanceState,
+  type MonthData,
+  type DebtLedgerEntry,
+  type DebtLedgerKind,
+} from "./types";
 import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
+
+/** Linha do banco → entrada do livro-razão da dívida. */
+export function mapLancamento(l: any): DebtLedgerEntry {
+  return {
+    id: l.id,
+    dividaId: l.divida_id,
+    tipo: l.tipo as DebtLedgerKind,
+    valor: Number(l.valor),
+    valorEsperado: l.valor_esperado != null ? Number(l.valor_esperado) : undefined,
+    data: l.data_lancamento,
+    observacao: l.observacao ?? undefined,
+    transacaoId: l.transacao_id ?? undefined,
+    origem: l.origem ?? undefined,
+  };
+}
+
+/** Só pagamentos, agrupados por "YYYY-MM" — o que a grade de meses mostra. */
+export function pagamentosFromLedger(ledger: DebtLedgerEntry[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const l of ledger) {
+    if (l.tipo !== "pagamento") continue;
+    const key = l.data.slice(0, 7);
+    out[key] = (out[key] ?? 0) + l.valor;
+  }
+  return out;
+}
+
 
 // Mesmo padrão de guard usado no UserMenu.tsx: se as env vars faltarem, falha
 // de forma clara em vez de deixar `undefined.from(...)` estourar um erro obscuro.
@@ -124,6 +158,7 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     recorrencias,
     metas,
     snowball,
+    lancamentos,
     notas,
   ] = await Promise.all([
     supabase.from("finan_categorias").select("*").eq("ativo", true).order("criado_em"),
@@ -137,8 +172,12 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     supabase.from("finan_recorrencias").select("*").order("criado_em"),
     supabase.from("finan_metas").select("*").eq("ativo", true).order("criado_em"),
     supabase.from("finan_snowball_debts").select("*").eq("ativo", true).order("criado_em"),
+    // Livro-razão das dívidas. Se a migração ainda não foi rodada, a query
+    // falha silenciosamente e o app segue com a lista vazia.
+    supabase.from("finan_dividas_lancamentos").select("*").order("data_lancamento"),
     supabase.from("finan_mes_notas").select("*").eq("ano", ano),
   ]);
+
 
   for (const [label, res] of Object.entries({
     categorias, cartoes, faturaInicial, estimativas, transacoes,
@@ -212,11 +251,20 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
       prazo: g.prazo ?? undefined, cor: g.cor ?? undefined, descricao: g.descricao ?? undefined,
       contribuicaoMensal: g.contribuicao_mensal != null ? Number(g.contribuicao_mensal) : undefined,
     })),
-    snowball: (snowball.data ?? []).map((d) => ({
-      id: d.id, nome: d.nome, valorInicial: Number(d.valor_inicial), valorAtual: Number(d.valor_atual),
-      prazoMeses: d.prazo_meses, minMensal: Number(d.min_mensal), dataInicio: d.data_inicio ?? undefined,
-      pagamentos: d.pagamentos ?? {}, cor: d.cor ?? undefined, notas: d.notas ?? undefined,
-    })),
+    snowball: (snowball.data ?? []).map((d) => {
+      const ledger = (lancamentos.data ?? [])
+        .filter((l: any) => l.divida_id === d.id)
+        .map(mapLancamento);
+      return {
+        id: d.id, nome: d.nome, valorInicial: Number(d.valor_inicial), valorAtual: Number(d.valor_atual),
+        prazoMeses: d.prazo_meses, minMensal: Number(d.min_mensal), dataInicio: d.data_inicio ?? undefined,
+        // Compat: quando a migração ainda não rodou, o JSONB antigo segue valendo.
+        pagamentos: ledger.length ? pagamentosFromLedger(ledger) : (d.pagamentos ?? {}),
+        lancamentos: ledger,
+        cor: d.cor ?? undefined, notas: d.notas ?? undefined,
+      };
+    }),
+
   };
 }
 
@@ -383,6 +431,65 @@ export const snowballApi = {
   setPagamento: (id: string, pagamentos: Record<string, number>, valorAtual: number) =>
     supabase.from("finan_snowball_debts").update({ pagamentos, valor_atual: valorAtual }).eq("id", id),
 };
+
+// ============================================================================
+// Bola de Neve — livro-razão (pagamentos reais, aumentos por juros, acordos)
+// ============================================================================
+export interface RegistrarLancamentoInput {
+  dividaId: string;
+  tipo: DebtLedgerKind;
+  valor: number;
+  data: string;
+  valorEsperado?: number;
+  observacao?: string;
+  /** Quando informada, o banco cria a saída real no extrato do mês. */
+  categoriaId?: string;
+  formaPagamento?: string;
+  descricao?: string;
+  /** Quando o lançamento vem de uma transação já criada pelo app. */
+  transacaoId?: string;
+}
+
+export const snowballLedgerApi = {
+  async registrar(
+    input: RegistrarLancamentoInput,
+  ): Promise<{ lancamento: DebtLedgerEntry; valorAtual: number }> {
+    const { data, error } = await supabase.rpc("finan_registrar_lancamento_divida", {
+      p_divida_id: input.dividaId,
+      p_tipo: input.tipo,
+      p_valor: input.valor,
+      p_data: input.data,
+      p_observacao: input.observacao ?? null,
+      p_valor_esperado: input.valorEsperado ?? null,
+      p_transacao_id: input.transacaoId ?? null,
+      p_categoria_id: input.categoriaId ?? null,
+      p_forma_pagamento: input.formaPagamento ?? "Pix",
+      p_descricao: input.descricao ?? null,
+    });
+    if (error) throw error;
+    const payload = data as { lancamento: any; valor_atual: number };
+    return {
+      lancamento: mapLancamento(payload.lancamento),
+      valorAtual: Number(payload.valor_atual),
+    };
+  },
+
+  async remover(opts: {
+    lancamentoId?: string;
+    transacaoId?: string;
+    apagarTransacao?: boolean;
+  }): Promise<number | null> {
+    const { data, error } = await supabase.rpc("finan_remover_lancamento_divida", {
+      p_lancamento_id: opts.lancamentoId ?? null,
+      p_transacao_id: opts.transacaoId ?? null,
+      p_apagar_transacao: opts.apagarTransacao ?? true,
+    });
+    if (error) throw error;
+    const v = (data as { valor_atual: number | null })?.valor_atual;
+    return v == null ? null : Number(v);
+  },
+};
+
 
 // ============================================================================
 // Reset total (perigoso — usado só em Configurações, com confirmação na UI)

@@ -504,7 +504,9 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
 }
 
 function DividasBlock({ mes }: { mes: MonthKey }) {
-  const { state, addDebt, updateDebt, removeDebt, setSnowballPagamento } = useFinance();
+  const { state, addDebt, updateDebt, removeDebt } = useFinance();
+  const [pagando, setPagando] = useState<{ debt: SnowballDebt; parcela: number } | null>(null);
+
   const md = state.meses[mes];
   const periodo = periodoKey(state.ano, mes);
 
@@ -565,7 +567,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setSnowballPagamento(debt.id, periodo, pago > 0 ? 0 : parcela)}
+                    onClick={() => setPagando({ debt, parcela })}
                     className={cn(
                       "num h-8 shrink-0 rounded-md border px-3 text-right text-xs font-medium transition-colors",
                       pago > 0
@@ -573,7 +575,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                         : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
                     )}
                   >
-                    {pago > 0 ? formatBRL(pago) : "marcar pago"}
+                    {pago > 0 ? formatBRL(pago) : "registrar"}
                   </button>
                 </div>
               </div>
@@ -634,7 +636,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                     <td className="px-1 py-1">
                       <button
                         type="button"
-                        onClick={() => setSnowballPagamento(debt.id, periodo, pago > 0 ? 0 : parcela)}
+                        onClick={() => setPagando({ debt, parcela })}
                         className={cn(
                           "num h-9 w-full rounded-md border px-2 text-right text-sm transition-colors",
                           pago > 0
@@ -642,7 +644,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                             : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
                         )}
                       >
-                        {pago > 0 ? formatBRL(pago) : "marcar pago"}
+                        {pago > 0 ? formatBRL(pago) : "registrar"}
                       </button>
                     </td>
                     <td className="w-9 px-1 text-center">

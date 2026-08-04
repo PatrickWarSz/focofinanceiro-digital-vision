@@ -187,8 +187,29 @@ export interface FinanceState {
 }
 
 /**
+ * Um movimento no livro-razão da dívida. Pagamento reduz, ajuste_aumento
+ * soma (juros, atraso, nova compra), ajuste_reducao soma a favor (acordo,
+ * desconto). Nada é sobrescrito: o histórico é imutável.
+ */
+export type DebtLedgerKind = "pagamento" | "ajuste_aumento" | "ajuste_reducao";
+
+export interface DebtLedgerEntry {
+  id: string;
+  dividaId: string;
+  tipo: DebtLedgerKind;
+  valor: number;
+  /** Parcela esperada no momento do lançamento (estimado vs. real). */
+  valorEsperado?: number;
+  data: string; // ISO yyyy-mm-dd
+  observacao?: string;
+  /** Saída correspondente em finan_transacoes — o dinheiro real. */
+  transacaoId?: string;
+  origem?: string;
+}
+
+/**
  * Dívida no método "Bola de Neve" — entidade global (não por mês).
- * O usuário marca cada mês como pago; o app calcula progresso e meses restantes.
+ * `valorAtual` é cache derivado dos lançamentos (calculado no banco).
  */
 export interface SnowballDebt {
   id: string;
@@ -200,10 +221,13 @@ export interface SnowballDebt {
   /** Parcela mínima mensal (fallback quando não há prazo). */
   minMensal: number;
   dataInicio?: string; // ISO yyyy-mm-dd
-  /** Pagamentos por mês: chave "YYYY-MM" → valor pago. */
+  /** Derivado dos lançamentos: chave "YYYY-MM" → total pago no mês. */
   pagamentos: Record<string, number>;
+  /** Livro-razão completo da dívida. */
+  lancamentos: DebtLedgerEntry[];
   cor?: string;
   notas?: string;
 }
+
 
 
