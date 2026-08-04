@@ -13,6 +13,8 @@ import { TransactionSheet } from "@/components/finance/TransactionSheet";
 import { VoiceCapture } from "@/components/finance/VoiceCapture";
 import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
+import type { SnowballDebt } from "@/lib/finance/types";
+import { DebtPaymentDialog } from "@/components/finance/DebtPaymentDialog";
 import { periodoKey } from "@/lib/finance/monthMap";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
 import { Button } from "@/components/ui/button";
@@ -692,6 +694,12 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
           </div>
         </>
       )}
+      <DebtPaymentDialog
+        debt={pagando?.debt ?? null}
+        parcela={pagando?.parcela ?? 0}
+        open={!!pagando}
+        onOpenChange={(v) => !v && setPagando(null)}
+      />
     </Section>
   );
 }
