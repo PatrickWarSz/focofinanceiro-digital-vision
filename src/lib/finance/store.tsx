@@ -277,6 +277,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         _setState((s) => ({ ...s, categorias: [...s.categorias, { id, nome, grupo }] }));
         sync(categoriasApi.insert(id, nome, grupo), "addCategoria");
       },
+      ensureCategoria: (nome, grupo) => {
+        const alvo = nome.trim().toLowerCase();
+        const existente = stateRef.current.categorias.find(
+          (c) => c.nome.trim().toLowerCase() === alvo,
+        );
+        if (existente) return existente.id;
+        const id = crypto.randomUUID();
+        const nova: Category = { id, nome: nome.trim(), grupo };
+        stateRef.current = {
+          ...stateRef.current,
+          categorias: [...stateRef.current.categorias, nova],
+        };
+        _setState((s) => ({ ...s, categorias: [...s.categorias, nova] }));
+        sync(categoriasApi.insert(id, nova.nome, grupo), "ensureCategoria");
+        return id;
+      },
+
       updateCategoria: (id, patch) => {
         _setState((s) => ({
           ...s,
