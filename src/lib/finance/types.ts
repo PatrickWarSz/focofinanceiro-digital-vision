@@ -38,31 +38,55 @@ export const CATEGORY_COLORS = [
   "#0EA5E9", // sky
 ] as const;
 
-/** Categorias padrão sugeridas ao usuário (podem ser removidas/editadas). */
+/**
+ * Categorias padrão sugeridas ao usuário (podem ser removidas/editadas).
+ * Base: material "Exemplos de Gastos" + práticas comuns de educação
+ * financeira (orçamento 50/30/20, custo fixo x variável).
+ */
 export const DEFAULT_ESSENCIAIS: string[] = [
+  // Moradia
   "Aluguel",
+  "Prestação da casa (financiamento)",
   "Condomínio",
   "IPTU",
   "Luz",
   "Água",
   "Gás",
   "Internet",
+  "Telefone / Celular",
+  "Manutenção da casa",
+  // Alimentação e cuidados
   "Alimentação",
-  "Higiene",
+  "Mercado",
+  "Higiene e limpeza",
+  // Saúde
   "Plano de saúde",
   "Saúde (exames, medicamentos, consultas)",
+  "Odontologia",
+  // Transporte
   "Seguro carro",
+  "IPVA / Licenciamento",
   "Transporte",
   "Gasolina",
+  // Educação
   "Faculdade",
   "Escola",
+  // Família e obrigações
+  "Pensão / Ajuda familiar",
+  "Creche / Babá",
+  "Impostos e taxas",
+  "Seguro de vida",
+  "Previdência / INSS",
+  "Parcelas de dívidas e empréstimos",
 ];
 
 export const DEFAULT_NAO_ESSENCIAIS: string[] = [
   "Lazer (cinema, restaurante)",
   "iFood / Delivery",
   "Streaming (Netflix, Spotify)",
+  "Assinaturas e apps",
   "Roupas",
+  "Calçados",
   "Maquiagens",
   "Acessórios",
   "Livros",
@@ -76,6 +100,15 @@ export const DEFAULT_NAO_ESSENCIAIS: string[] = [
   "Ingressos para eventos",
   "Compras em aplicativos",
   "Pessoal (salão, manicure, skin care)",
+  "Academia / Esportes",
+  "Viagens e passeios",
+  "Bares e happy hour",
+  "Cafeteria / Lanches fora",
+  "Jogos e hobbies",
+  "Pets (petiscos, banho e tosa)",
+  "Bebidas e cigarro",
+  "Festas e comemorações",
+  "Compras por impulso",
 ];
 
 export interface Category {
