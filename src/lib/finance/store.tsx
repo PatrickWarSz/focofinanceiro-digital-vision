@@ -4,7 +4,9 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
+
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
@@ -131,6 +133,9 @@ interface Ctx {
 
   // Categorias
   addCategoria: (nome: string, grupo: Category["grupo"]) => void;
+  /** Retorna o id da categoria com esse nome (cria se não existir). */
+  ensureCategoria: (nome: string, grupo: Category["grupo"]) => string;
+
   updateCategoria: (id: string, patch: Partial<Category>) => void;
   removeCategoria: (id: string) => void;
 
@@ -207,6 +212,9 @@ const FinanceContext = createContext<Ctx | null>(null);
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [state, _setState] = useState<FinanceState>(() => skeletonState());
   const [loading, setLoading] = useState(true);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
 
   useEffect(() => {
     let cancelled = false;
@@ -269,6 +277,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         _setState((s) => ({ ...s, categorias: [...s.categorias, { id, nome, grupo }] }));
         sync(categoriasApi.insert(id, nome, grupo), "addCategoria");
       },
+      ensureCategoria: (nome, grupo) => {
+        const alvo = nome.trim().toLowerCase();
+        const existente = stateRef.current.categorias.find(
+          (c) => c.nome.trim().toLowerCase() === alvo,
+        );
+        if (existente) return existente.id;
+        const id = crypto.randomUUID();
+        const nova: Category = { id, nome: nome.trim(), grupo };
+        stateRef.current = {
+          ...stateRef.current,
+          categorias: [...stateRef.current.categorias, nova],
+        };
+        _setState((s) => ({ ...s, categorias: [...s.categorias, nova] }));
+        sync(categoriasApi.insert(id, nova.nome, grupo), "ensureCategoria");
+        return id;
+      },
+
       updateCategoria: (id, patch) => {
         _setState((s) => ({
           ...s,
