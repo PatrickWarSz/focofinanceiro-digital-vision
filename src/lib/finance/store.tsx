@@ -131,6 +131,9 @@ interface Ctx {
 
   // Categorias
   addCategoria: (nome: string, grupo: Category["grupo"]) => void;
+  /** Retorna o id da categoria com esse nome (cria se não existir). */
+  ensureCategoria: (nome: string, grupo: Category["grupo"]) => string;
+
   updateCategoria: (id: string, patch: Partial<Category>) => void;
   removeCategoria: (id: string) => void;
 
