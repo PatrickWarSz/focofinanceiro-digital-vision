@@ -3,8 +3,6 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Section } from "@/components/ui-extra/Section";
 import { LedgerHero } from "@/components/finance/LedgerHero";
-import { CaixaAtualCard } from "@/components/finance/CaixaAtualCard";
-
 import { DailyChart } from "@/components/finance/DailyChart";
 import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
 import { calcHealthScore } from "@/lib/finance/calculations";
@@ -13,8 +11,6 @@ import { TransactionSheet } from "@/components/finance/TransactionSheet";
 import { VoiceCapture } from "@/components/finance/VoiceCapture";
 import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
-import type { SnowballDebt } from "@/lib/finance/types";
-import { DebtPaymentDialog } from "@/components/finance/DebtPaymentDialog";
 import { periodoKey } from "@/lib/finance/monthMap";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
 import { Button } from "@/components/ui/button";
@@ -506,22 +502,27 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
 }
 
 function DividasBlock({ mes }: { mes: MonthKey }) {
-  const { state, addDebt, updateDebt, removeDebt } = useFinance();
-  const [pagando, setPagando] = useState<{ debt: SnowballDebt; parcela: number } | null>(null);
-
+  const { state, addDebt, updateDebt, removeDebt, registrarLancamentoDivida } = useFinance();
   const md = state.meses[mes];
   const periodo = periodoKey(state.ano, mes);
+
+  // Quanto já foi pago desta dívida neste mês, somando o razão de lançamentos
+  // (pode ser mais de um pagamento no mesmo mês — parcial + reforço, etc).
+  const pagoNoPeriodo = (d: (typeof state.snowball)[number]) =>
+    d.lancamentos
+      .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo)
+      .reduce((a, l) => a + l.valor, 0);
 
   // Puxado automaticamente da Bola de Neve: toda dívida ainda em aberto,
   // ou que teve pagamento registrado neste mês (mesmo já quitada depois).
   // Fonte única de verdade = state.snowball; nada aqui é digitado à mão.
   const snowballRows = state.snowball
-    .filter((d) => d.valorAtual > 0 || (d.pagamentos[periodo] || 0) > 0)
+    .filter((d) => d.valorAtual > 0 || pagoNoPeriodo(d) > 0)
     .sort((a, b) => a.valorAtual - b.valorAtual)
     .map((d) => ({
       debt: d,
       parcela: d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal,
-      pago: d.pagamentos[periodo] || 0,
+      pago: pagoNoPeriodo(d),
     }));
 
   const totalLinhas = snowballRows.length + md.debts.length;
@@ -567,18 +568,19 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                   <span className="text-[11px] text-muted-foreground">
                     Parcela: <MoneyText value={parcela} tone="muted" />
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setPagando({ debt, parcela })}
-                    className={cn(
-                      "num h-8 shrink-0 rounded-md border px-3 text-right text-xs font-medium transition-colors",
-                      pago > 0
-                        ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 text-[color:var(--color-success)]"
-                        : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                    )}
-                  >
-                    {pago > 0 ? formatBRL(pago) : "registrar"}
-                  </button>
+                  {pago > 0 ? (
+                    <div className="num flex h-8 shrink-0 items-center justify-end rounded-md border border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 px-3 text-xs font-medium text-[color:var(--color-success)]">
+                      {formatBRL(pago)}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` })}
+                      className="num h-8 shrink-0 rounded-md border border-dashed border-border/80 bg-surface px-3 text-right text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    >
+                      marcar pago
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -636,18 +638,19 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                       <MoneyText value={parcela} tone="muted" />
                     </td>
                     <td className="px-1 py-1">
-                      <button
-                        type="button"
-                        onClick={() => setPagando({ debt, parcela })}
-                        className={cn(
-                          "num h-9 w-full rounded-md border px-2 text-right text-sm transition-colors",
-                          pago > 0
-                            ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 font-medium text-[color:var(--color-success)]"
-                            : "border-dashed border-border/80 bg-surface text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                        )}
-                      >
-                        {pago > 0 ? formatBRL(pago) : "registrar"}
-                      </button>
+                      {pago > 0 ? (
+                        <div className="num flex h-9 w-full items-center justify-end rounded-md border border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/10 px-2 text-sm font-medium text-[color:var(--color-success)]">
+                          {formatBRL(pago)}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` })}
+                          className="num h-9 w-full rounded-md border border-dashed border-border/80 bg-surface px-2 text-right text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                        >
+                          marcar pago
+                        </button>
+                      )}
                     </td>
                     <td className="w-9 px-1 text-center">
                       <Link
@@ -694,12 +697,6 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
           </div>
         </>
       )}
-      <DebtPaymentDialog
-        debt={pagando?.debt ?? null}
-        parcela={pagando?.parcela ?? 0}
-        open={!!pagando}
-        onOpenChange={(v) => !v && setPagando(null)}
-      />
     </Section>
   );
 }
@@ -1180,17 +1177,6 @@ function MonthPage() {
         saldoEstimado={s.saldoEstimado}
         saldoReal={s.saldoReal}
       />
-
-      {/* Caixa atual — o dinheiro que existe de verdade na conta hoje */}
-      <div className="mt-4">
-        <CaixaAtualCard
-          ano={state.ano}
-          mes={mes}
-          aReceber={Math.max(0, s.entradaEstimada - s.entradaReal)}
-          aPagar={Math.max(0, s.saidaEstimadaTotal - s.saidaRealTotal)}
-        />
-      </div>
-
 
       {/* Health Score do mês */}
       <div className="mt-4">

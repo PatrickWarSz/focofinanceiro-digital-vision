@@ -187,29 +187,28 @@ export interface FinanceState {
 }
 
 /**
- * Um movimento no livro-razão da dívida. Pagamento reduz, ajuste_aumento
- * soma (juros, atraso, nova compra), ajuste_reducao soma a favor (acordo,
- * desconto). Nada é sobrescrito: o histórico é imutável.
+ * Lançamento no livro-razão da dívida (Bola de Neve). Cada pagamento, cada
+ * aumento por juros/atraso e cada redução negociada vira um evento — nunca
+ * um número sobrescrito. "pagamento" também gera uma transação real em
+ * finan_transacoes (transacaoId), então entra no fluxo de caixa do mês.
  */
-export type DebtLedgerKind = "pagamento" | "ajuste_aumento" | "ajuste_reducao";
-
-export interface DebtLedgerEntry {
+export interface DividaLancamento {
   id: string;
   dividaId: string;
-  tipo: DebtLedgerKind;
+  tipo: "pagamento" | "ajuste_aumento" | "ajuste_reducao";
   valor: number;
-  /** Parcela esperada no momento do lançamento (estimado vs. real). */
+  /** Parcela estimada no momento do lançamento — pra comparar Estimado x Real. */
   valorEsperado?: number;
-  data: string; // ISO yyyy-mm-dd
+  dataLancamento: string; // ISO yyyy-mm-dd
   observacao?: string;
-  /** Saída correspondente em finan_transacoes — o dinheiro real. */
   transacaoId?: string;
-  origem?: string;
+  criadoEm: string;
 }
 
 /**
  * Dívida no método "Bola de Neve" — entidade global (não por mês).
- * `valorAtual` é cache derivado dos lançamentos (calculado no banco).
+ * O saldo (valorAtual) é derivado do livro-razão de lançamentos, não editado
+ * diretamente pelo cliente.
  */
 export interface SnowballDebt {
   id: string;
@@ -221,13 +220,13 @@ export interface SnowballDebt {
   /** Parcela mínima mensal (fallback quando não há prazo). */
   minMensal: number;
   dataInicio?: string; // ISO yyyy-mm-dd
-  /** Derivado dos lançamentos: chave "YYYY-MM" → total pago no mês. */
+  /** Histórico de pagamentos e ajustes — fonte da verdade do saldo. */
+  lancamentos: DividaLancamento[];
+  /** @deprecated legado do modelo anterior (JSONB "YYYY-MM" → valor). Mantido só
+   * pra não quebrar leituras antigas; novas escritas usam `lancamentos`. */
   pagamentos: Record<string, number>;
-  /** Livro-razão completo da dívida. */
-  lancamentos: DebtLedgerEntry[];
   cor?: string;
   notas?: string;
 }
-
 
 

@@ -43,7 +43,7 @@ interface Bill {
 }
 
 function CalendarioPage() {
-  const { state, setState } = useFinance();
+  const { state, setState, registrarLancamentoDivida, removerLancamentoDivida } = useFinance();
   const today = new Date();
   const [monthIdx, setMonthIdx] = useState(today.getMonth());
 
@@ -77,18 +77,22 @@ function CalendarioPage() {
     }
     for (const d of state.snowball) {
       if (d.valorInicial <= 0) continue;
-      const pago = !!d.pagamentos[periodo];
+      const pagoNoPeriodo = d.lancamentos
+        .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo)
+        .reduce((a, l) => a + l.valor, 0);
+      const pago = pagoNoPeriodo > 0;
       // Se não tem mais saldo e nunca foi pago neste mês, oculta
       if (d.valorAtual <= 0 && !pago) continue;
       const dia = d.dataInicio
         ? Math.min(Math.max(new Date(d.dataInicio).getDate(), 1), daysInMonth)
         : 10;
+      const parcela = d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal;
       out.push({
         id: `snow-${d.id}`,
         source: "snowball",
         sourceId: d.id,
         nome: d.nome,
-        valor: d.pagamentos[periodo] || d.minMensal || 0,
+        valor: pago ? pagoNoPeriodo : parcela,
         dia,
         pago,
       });
@@ -115,22 +119,10 @@ function CalendarioPage() {
 
   function payBill(b: Bill) {
     if (b.source === "snowball") {
-      setState((s) => ({
-        ...s,
-        snowball: s.snowball.map((d) => {
-          if (d.id !== b.sourceId) return d;
-          const pagamentos = { ...d.pagamentos, [periodo]: d.minMensal };
-          const totalPagoSnow = Object.values(pagamentos).reduce(
-            (a, x) => a + x,
-            0,
-          );
-          return {
-            ...d,
-            pagamentos,
-            valorAtual: Math.max(0, d.valorInicial - totalPagoSnow),
-          };
-        }),
-      }));
+      const debt = state.snowball.find((d) => d.id === b.sourceId);
+      if (!debt) return;
+      const parcela = debt.prazoMeses > 0 ? debt.valorInicial / debt.prazoMeses : debt.minMensal;
+      registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` });
     } else {
       setState((s) => {
         const r = s.recorrencias.find((x) => x.id === b.sourceId);
@@ -167,23 +159,12 @@ function CalendarioPage() {
 
   function unpayBill(b: Bill) {
     if (b.source === "snowball") {
-      setState((s) => ({
-        ...s,
-        snowball: s.snowball.map((d) => {
-          if (d.id !== b.sourceId) return d;
-          const pagamentos = { ...d.pagamentos };
-          delete pagamentos[periodo];
-          const totalPagoSnow = Object.values(pagamentos).reduce(
-            (a, x) => a + x,
-            0,
-          );
-          return {
-            ...d,
-            pagamentos,
-            valorAtual: Math.max(0, d.valorInicial - totalPagoSnow),
-          };
-        }),
-      }));
+      const debt = state.snowball.find((d) => d.id === b.sourceId);
+      if (!debt) return;
+      const doPeriodo = debt.lancamentos.filter(
+        (l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo,
+      );
+      for (const l of doPeriodo) removerLancamentoDivida(l.id);
     } else {
       setState((s) => {
         const md = s.meses[mesKey];

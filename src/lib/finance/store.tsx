@@ -20,8 +20,7 @@ import type {
   Recurrence,
   Goal,
   SnowballDebt,
-  DebtLedgerKind,
-
+  DividaLancamento,
 } from "./types";
 import { MONTHS, DEFAULT_ESSENCIAIS, DEFAULT_NAO_ESSENCIAIS } from "./types";
 import { periodoKey } from "./monthMap";
@@ -38,11 +37,20 @@ import {
   recorrenciasApi,
   metasApi,
   snowballApi,
-  snowballLedgerApi,
-  pagamentosFromLedger,
-
+  dividaLancamentosApi,
   resetAllCloud,
 } from "./api";
+
+/** Espelha a fórmula usada nas RPCs finan_registrar_lancamento_divida / finan_remover_lancamento_divida. */
+function recomputeSnowballSaldo(
+  d: SnowballDebt,
+  lancamentos: DividaLancamento[],
+): Pick<SnowballDebt, "lancamentos" | "valorAtual"> {
+  const totalPago = lancamentos.filter((l) => l.tipo === "pagamento").reduce((a, l) => a + l.valor, 0);
+  const totalAumento = lancamentos.filter((l) => l.tipo === "ajuste_aumento").reduce((a, l) => a + l.valor, 0);
+  const totalReducao = lancamentos.filter((l) => l.tipo === "ajuste_reducao").reduce((a, l) => a + l.valor, 0);
+  return { lancamentos, valorAtual: Math.max(0, d.valorInicial - totalPago + totalAumento - totalReducao) };
+}
 
 function emptyMonth(): MonthData {
   return {
@@ -176,19 +184,16 @@ interface Ctx {
   addSnowball: (d: Omit<SnowballDebt, "id" | "pagamentos" | "lancamentos">) => void;
   updateSnowball: (id: string, patch: Partial<SnowballDebt>) => void;
   removeSnowball: (id: string) => void;
-  /** Registra pagamento / aumento (juros, atraso) / redução (acordo) na dívida. */
-  addDebtLedger: (input: {
+  /** Registra pagamento (gera transação real) ou ajuste (aumento/redução) no livro-razão da dívida. */
+  registrarLancamentoDivida: (params: {
     dividaId: string;
-    tipo: DebtLedgerKind;
+    tipo: "pagamento" | "ajuste_aumento" | "ajuste_reducao";
     valor: number;
-    data: string;
-    valorEsperado?: number;
+    data?: string;
     observacao?: string;
-    categoriaId?: string;
-    formaPagamento?: string;
-  }) => Promise<boolean>;
-  removeDebtLedger: (dividaId: string, lancamentoId: string) => Promise<boolean>;
-
+  }) => Promise<void>;
+  /** Estorna um lançamento (e a transação vinculada, se houver). */
+  removerLancamentoDivida: (lancamentoId: string) => Promise<void>;
 
   // Plano
   copyPlanFromPreviousMonth: (mes: MonthKey) => boolean;
@@ -231,18 +236,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const setState: Ctx["setState"] = useCallback((updater) => {
     _setState((s) => updater(s));
   }, []);
-
-  // Recarrega do banco. Usado quando uma ação gera efeitos em várias tabelas
-  // (ex.: pagamento de dívida que também vira transação no extrato do mês).
-  const reload = useCallback(async () => {
-    try {
-      const loaded = await loadFinanceState(state.ano);
-      _setState(loaded);
-    } catch (e) {
-      console.error("[finance] reload", e);
-    }
-  }, [state.ano]);
-
 
   const patchMonth: Ctx["patchMonth"] = useCallback((mes, patch) => {
     _setState((s) => ({
@@ -350,37 +343,35 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             sync(metasApi.update(g.id, { guardado: novo }), "addTransaction.goalGuardado");
           }
         }
-        // Pagamento de dívida → registra no mês da Bola de Neve.
+        // Pagamento de dívida → vira lançamento no razão, vinculado à transação
+        // que acabou de ser criada acima (transacaoId: id) — não duplica caixa.
         if (t.snowballDebtId && t.tipo === "saida") {
           const debt = state.snowball.find((d) => d.id === t.snowballDebtId);
           if (debt) {
-            // A transação já existe: aqui só criamos o lançamento no livro-razão
-            // apontando pra ela (sem gerar saída duplicada).
-            void snowballLedgerApi
+            dividaLancamentosApi
               .registrar({
                 dividaId: debt.id,
                 tipo: "pagamento",
                 valor: t.valor,
-                data: t.data,
+                data: t.data ?? `${periodoKey(state.ano, mes)}-01`,
                 transacaoId: id,
-                valorEsperado: debt.prazoMeses > 0 ? debt.valorInicial / debt.prazoMeses : debt.minMensal,
               })
-              .then(({ lancamento, valorAtual }) => {
+              .then(({ data: row, error }) => {
+                if (error || !row) {
+                  toast.error(error?.message ?? "Pagamento registrado no caixa, mas não na Bola de Neve. Confira manualmente.");
+                  return;
+                }
+                const lancamento: DividaLancamento = {
+                  id: row.id, dividaId: row.divida_id, tipo: row.tipo as DividaLancamento["tipo"],
+                  valor: Number(row.valor), valorEsperado: row.valor_esperado != null ? Number(row.valor_esperado) : undefined,
+                  dataLancamento: row.data_lancamento, observacao: row.observacao ?? undefined,
+                  transacaoId: row.transacao_id ?? undefined, criadoEm: row.criado_em,
+                };
                 _setState((s) => ({
                   ...s,
-                  snowball: s.snowball.map((d) =>
-                    d.id === debt.id
-                      ? {
-                          ...d,
-                          valorAtual,
-                          lancamentos: [...d.lancamentos, lancamento],
-                          pagamentos: pagamentosFromLedger([...d.lancamentos, lancamento]),
-                        }
-                      : d,
-                  ),
+                  snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d)),
                 }));
-              })
-              .catch((e) => console.error("[finance] addTransaction.snowball", e));
+              });
           }
         }
       },
@@ -423,30 +414,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             sync(metasApi.update(g.id, { guardado: novo }), "removeTransaction.goalGuardado");
           }
         }
-        // Reverter pagamento de dívida
-        if (antiga?.snowballDebtId && antiga.tipo === "saida") {
-          const debt = state.snowball.find((d) => d.id === antiga.snowballDebtId);
-          if (debt) {
-            void snowballLedgerApi
-              .remover({ transacaoId: id, apagarTransacao: false })
-              .then((valorAtual) => {
-                _setState((s) => ({
-                  ...s,
-                  snowball: s.snowball.map((d) => {
-                    if (d.id !== debt.id) return d;
-                    const lancamentos = d.lancamentos.filter((l) => l.transacaoId !== id);
-                    return {
-                      ...d,
-                      lancamentos,
-                      pagamentos: pagamentosFromLedger(lancamentos),
-                      valorAtual: valorAtual ?? d.valorAtual,
-                    };
-                  }),
-                }));
-              })
-              .catch((e) => console.error("[finance] removeTransaction.snowball", e));
-          }
+        // Reverter pagamento de dívida — busca pelo transacao_id no razão local, não
+        // pelo snowballDebtId (que nunca foi persistido em finan_transacoes e some
+        // após um reload). O vínculo real mora em finan_dividas_lancamentos.
+        const debtComLancamento = state.snowball.find((d) => d.lancamentos.some((l) => l.transacaoId === id));
+        if (debtComLancamento) {
+          _setState((s) => ({
+            ...s,
+            snowball: s.snowball.map((d) =>
+              d.id === debtComLancamento.id
+                ? { ...d, ...recomputeSnowballSaldo(d, d.lancamentos.filter((l) => l.transacaoId !== id)) }
+                : d,
+            ),
+          }));
         }
+        sync(dividaLancamentosApi.reverterPorTransacao(id), "removeTransaction.snowball");
       },
 
       // ---------------- Dívidas ----------------
@@ -605,10 +587,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // ---------------- Bola de Neve ----------------
       addSnowball: (d) => {
         const id = crypto.randomUUID();
-        _setState((s) => ({
-          ...s,
-          snowball: [...s.snowball, { ...d, id, pagamentos: {}, lancamentos: [] }],
-        }));
+        _setState((s) => ({ ...s, snowball: [...s.snowball, { ...d, id, pagamentos: {}, lancamentos: [] }] }));
         sync(snowballApi.insert(id, d), "addSnowball");
       },
       updateSnowball: (id, patch) => {
@@ -628,63 +607,45 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         _setState((s) => ({ ...s, snowball: s.snowball.filter((d) => d.id !== id) }));
         sync(snowballApi.remove(id), "removeSnowball");
       },
-
-      // Livro-razão: o banco é quem grava o lançamento, cria a saída real no
-      // extrato (quando há categoria) e recalcula o saldo — tudo numa chamada.
-      addDebtLedger: async (input) => {
-        try {
-          const { lancamento, valorAtual } = await snowballLedgerApi.registrar(input);
-          _setState((s) => ({
-            ...s,
-            snowball: s.snowball.map((d) =>
-              d.id === input.dividaId
-                ? {
-                    ...d,
-                    valorAtual,
-                    lancamentos: [...d.lancamentos, lancamento],
-                    pagamentos: pagamentosFromLedger([...d.lancamentos, lancamento]),
-                  }
-                : d,
-            ),
-          }));
-          if (lancamento.transacaoId) await reload();
-          return true;
-        } catch (e) {
-          console.error("[finance] addDebtLedger", e);
-          toast.error(
-            "Não consegui registrar o lançamento da dívida. Verifique se a atualização do banco (db/20260804_dividas_lancamentos.sql) já foi aplicada.",
-          );
-          return false;
+      // Recalcula o saldo local com a mesma fórmula usada nas RPCs do banco —
+      // mantém client e servidor consistentes sem round-trip extra de leitura.
+      registrarLancamentoDivida: async ({ dividaId, tipo, valor, data, observacao }) => {
+        const { data: row, error } = await dividaLancamentosApi.registrar({ dividaId, tipo, valor, data, observacao });
+        if (error || !row) {
+          toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
+          return;
         }
+        const lancamento: DividaLancamento = {
+          id: row.id, dividaId: row.divida_id, tipo: row.tipo as DividaLancamento["tipo"],
+          valor: Number(row.valor), valorEsperado: row.valor_esperado != null ? Number(row.valor_esperado) : undefined,
+          dataLancamento: row.data_lancamento, observacao: row.observacao ?? undefined,
+          transacaoId: row.transacao_id ?? undefined, criadoEm: row.criado_em,
+        };
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) => (d.id === dividaId ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d)),
+        }));
+        toast.success(
+          tipo === "pagamento" ? "Pagamento registrado ❄️" :
+          tipo === "ajuste_aumento" ? "Aumento da dívida registrado." : "Redução da dívida registrada.",
+        );
       },
-      removeDebtLedger: async (dividaId, lancamentoId) => {
-        const alvo = state.snowball
-          .find((d) => d.id === dividaId)
-          ?.lancamentos.find((l) => l.id === lancamentoId);
-        try {
-          const valorAtual = await snowballLedgerApi.remover({ lancamentoId });
-          _setState((s) => ({
-            ...s,
-            snowball: s.snowball.map((d) => {
-              if (d.id !== dividaId) return d;
-              const lancamentos = d.lancamentos.filter((l) => l.id !== lancamentoId);
-              return {
-                ...d,
-                lancamentos,
-                pagamentos: pagamentosFromLedger(lancamentos),
-                valorAtual: valorAtual ?? d.valorAtual,
-              };
-            }),
-          }));
-          if (alvo?.transacaoId) await reload();
-          return true;
-        } catch (e) {
-          console.error("[finance] removeDebtLedger", e);
-          toast.error("Não consegui apagar o lançamento.");
-          return false;
+      removerLancamentoDivida: async (lancamentoId) => {
+        const debt = state.snowball.find((d) => d.lancamentos.some((l) => l.id === lancamentoId));
+        if (!debt) return;
+        const { error } = await dividaLancamentosApi.remover(lancamentoId);
+        if (error) {
+          toast.error(error.message ?? "Não foi possível remover o lançamento.");
+          return;
         }
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) =>
+            d.id === debt.id ? { ...d, ...recomputeSnowballSaldo(d, d.lancamentos.filter((l) => l.id !== lancamentoId)) } : d,
+          ),
+        }));
+        toast.success("Lançamento removido.");
       },
-
 
       // ---------------- Plano ----------------
       copyPlanFromPreviousMonth: (mes) => {
@@ -786,7 +747,16 @@ export function useFinance(): Ctx {
 export function monthSummary(state: FinanceState, mes: MonthKey) {
   const md = state.meses[mes];
   const cats = new Map(state.categorias.map((c) => [c.id, c]));
-  const periodo = periodoKey(state.ano, mes);
+  const periodo = periodoKey(state.ano, mes); // "YYYY-MM"
+
+  // Lançamentos de pagamento da Bola de Neve que caem neste mês — vêm do
+  // razão persistido (finan_dividas_lancamentos), não mais do JSONB legado
+  // nem do campo efêmero Transaction.snowballDebtId (que nunca sobrevivia a
+  // um reload e causava dupla contagem no saldo real).
+  const lancamentosPagamentoDoMes = state.snowball.flatMap((d) =>
+    d.lancamentos.filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo),
+  );
+  const transacaoIdsDeDivida = new Set(lancamentosPagamentoDoMes.map((l) => l.transacaoId).filter(Boolean));
 
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
@@ -794,7 +764,7 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const dividasEstimado =
     md.debts.reduce((a, b) => a + (b.estimado || 0), 0) +
     state.snowball
-      .filter((d) => d.valorAtual > 0 || (d.pagamentos[periodo] || 0) > 0)
+      .filter((d) => d.valorAtual > 0 || d.lancamentos.some((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo))
       .reduce((a, d) => a + (d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal), 0);
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
@@ -808,10 +778,10 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   for (const t of md.transactions) {
     txByCat[t.categoriaId] = (txByCat[t.categoriaId] || 0) + t.valor;
     if (t.tipo === "entrada") entradaReal += t.valor;
-    else if (t.snowballDebtId) {
+    else if (transacaoIdsDeDivida.has(t.id)) {
       // Pagamento de dívida da Bola de Neve: entra no total via `dividasPagas`
-      // (somado direto de state.snowball.pagamentos). Não soma aqui de novo,
-      // senão o mesmo pagamento conta duas vezes no saldo do mês.
+      // (somado do razão). Não soma aqui de novo, senão o mesmo pagamento
+      // conta duas vezes no saldo do mês.
     } else {
       saidaReal += t.valor;
       if (t.cardId) pagoNoCartao += t.valor;
@@ -825,7 +795,7 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const faturaPaga = md.invoices.reduce((a, b) => a + (b.valorPago || 0), 0);
   const dividasPagas =
     md.debts.reduce((a, b) => a + (b.valorPago || 0), 0) +
-    state.snowball.reduce((a, d) => a + (d.pagamentos[periodo] || 0), 0);
+    lancamentosPagamentoDoMes.reduce((a, l) => a + l.valor, 0);
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
   const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {

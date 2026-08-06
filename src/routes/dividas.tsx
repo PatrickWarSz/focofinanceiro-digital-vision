@@ -4,14 +4,23 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader, Section } from "@/components/ui-extra/Section";
 import { useFinance } from "@/lib/finance/store";
 import { MONTHS, CATEGORY_COLORS, type SnowballDebt } from "@/lib/finance/types";
-import { DebtPaymentDialog } from "@/components/finance/DebtPaymentDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ColorPicker } from "@/components/finance/ColorPicker";
 import { EmptyState } from "@/components/ui-extra/EmptyState";
 import { formatBRL } from "@/lib/finance/format";
+import { cn } from "@/lib/utils";
 import {
   Plus,
   Trash2,
@@ -20,6 +29,7 @@ import {
   Circle,
   Trophy,
   TrendingDown,
+  TrendingUp,
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,7 +50,6 @@ export const Route = createFileRoute("/dividas")({
 
 function DividasPage() {
   const { state, addSnowball, updateSnowball, removeSnowball } = useFinance();
-  const [pagando, setPagando] = useState<{ debt: SnowballDebt; parcela: number; mes?: string } | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
@@ -49,6 +58,12 @@ function DividasPage() {
     prazoMeses: "",
     cor: CATEGORY_COLORS[0] as string,
   });
+  // Dialog de lançamento (pagamento variável ou ajuste de saldo) aberto no momento.
+  const [lancamentoDialog, setLancamentoDialog] = useState<{
+    debt: SnowballDebt;
+    mode: "pagamento" | "ajuste";
+    periodo?: string; // "YYYY-MM" — só no modo pagamento, clicado a partir da grade de meses
+  } | null>(null);
 
   // Ordenadas: menor saldo primeiro (snowball). Quitadas por último.
   const ordered = useMemo(
@@ -256,7 +271,11 @@ function DividasPage() {
             const pago = d.valorInicial - d.valorAtual;
             const progresso = d.valorInicial > 0 ? pago / d.valorInicial : 0;
             const parcela = d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal;
-            const mesesPagos = Object.values(d.pagamentos).filter((v) => v > 0).length;
+            const mesesPagos = new Set(
+              d.lancamentos
+                .filter((l) => l.tipo === "pagamento" && l.dataLancamento.startsWith(String(state.ano)))
+                .map((l) => l.dataLancamento.slice(0, 7)),
+            ).size;
             // Baseado no SALDO restante ÷ parcela — não na contagem de meses com pagamento.
             // Isso é o que faz o efeito bola de neve aparecer: pagou mais que a parcela num
             // mês (com o dinheiro liberado de outra dívida quitada)? Os meses restantes caem
@@ -368,6 +387,13 @@ function DividasPage() {
                     </div>
                   </div>
                   <button
+                    onClick={() => setLancamentoDialog({ debt: d, mode: "ajuste" })}
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
+                    title="Registrar juros, atraso, nova compra ou desconto negociado"
+                  >
+                    <TrendingUp className="size-3.5" /> Ajustar saldo
+                  </button>
+                  <button
                     onClick={() => {
                       if (confirm(`Remover "${d.nome}"?`)) {
                         removeSnowball(d.id);
@@ -385,7 +411,8 @@ function DividasPage() {
                 <div className="px-4 py-3">
                   <div className="mb-2 flex items-center justify-between">
                     <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                      Pagamentos {state.ano} · clique no mês pra registrar valor real, pagar a mais/menos ou lançar juros
+                      Pagamentos {state.ano} · clique no mês pra registrar (valor livre, pode ser
+                      diferente da parcela)
                     </div>
                     {isFocus && parcelaLiberada > 0 && (
                       <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
@@ -396,18 +423,19 @@ function DividasPage() {
                   <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-12">
                     {MONTHS.map((m, idx) => {
                       const key = `${state.ano}-${String(idx + 1).padStart(2, "0")}`;
-                      const valor = d.pagamentos[key] || 0;
+                      const valor = d.lancamentos
+                        .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === key)
+                        .reduce((a, l) => a + l.valor, 0);
                       const pagoMes = valor > 0;
+                      const diverge = pagoMes && Math.abs(valor - parcela) > 0.01;
                       return (
                         <button
                           key={m.key}
-                          onClick={() =>
-                            setPagando({ debt: d, parcela, mes: `${key}-05` })
-                          }
+                          onClick={() => setLancamentoDialog({ debt: d, mode: "pagamento", periodo: key })}
                           title={
                             pagoMes
-                              ? `${m.label}: ${formatBRL(valor)} pago — clique para registrar outro lançamento`
-                              : `${m.label}: registrar pagamento (estimado ${formatBRL(parcela)})`
+                              ? `${m.label}: ${formatBRL(valor)} pago${diverge ? ` (estimado: ${formatBRL(parcela)})` : ""} — clique para ver ou registrar outro`
+                              : `${m.label}: registrar pagamento (estimado: ${formatBRL(parcela)})`
                           }
                           className={
                             "flex flex-col items-center gap-1 rounded-md border px-1.5 py-2 text-[10px] font-medium transition-colors " +
@@ -422,7 +450,11 @@ function DividasPage() {
                             <Circle className="size-3.5" />
                           )}
                           <span className="font-mono uppercase tracking-wider">{m.short}</span>
-                          {pagoMes && <span className="num text-[9px]">{formatBRL(valor)}</span>}
+                          {pagoMes && (
+                            <span className={cn("num text-[9px]", diverge && "text-amber-600 dark:text-amber-400")}>
+                              {formatBRL(valor)}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -432,6 +464,15 @@ function DividasPage() {
             );
           })}
         </div>
+      )}
+
+      {lancamentoDialog && (
+        <LancamentoDialog
+          debt={lancamentoDialog.debt}
+          mode={lancamentoDialog.mode}
+          periodo={lancamentoDialog.periodo}
+          onClose={() => setLancamentoDialog(null)}
+        />
       )}
 
       {/* Explicação do método */}
@@ -472,14 +513,190 @@ function DividasPage() {
           </div>
         )}
       </div>
-
-      <DebtPaymentDialog
-        debt={pagando?.debt ?? null}
-        parcela={pagando?.parcela ?? 0}
-        dataSugerida={pagando?.mes}
-        open={!!pagando}
-        onOpenChange={(v) => !v && setPagando(null)}
-      />
     </AppShell>
+  );
+}
+
+/**
+ * Formulário de lançamento no razão da dívida — usado tanto pro clique num mês
+ * (mode="pagamento", valor livre e editável, não mais fixo na parcela) quanto
+ * pro botão "Ajustar saldo" (mode="ajuste": dívida aumentou por juros/atraso,
+ * ou você negociou uma redução).
+ */
+function LancamentoDialog({
+  debt,
+  mode,
+  periodo,
+  onClose,
+}: {
+  debt: SnowballDebt;
+  mode: "pagamento" | "ajuste";
+  periodo?: string;
+  onClose: () => void;
+}) {
+  const { registrarLancamentoDivida, removerLancamentoDivida } = useFinance();
+  const parcela = debt.prazoMeses > 0 ? debt.valorInicial / debt.prazoMeses : debt.minMensal;
+
+  const [tipo, setTipo] = useState<"pagamento" | "ajuste_aumento" | "ajuste_reducao">(
+    mode === "pagamento" ? "pagamento" : "ajuste_aumento",
+  );
+  const [valor, setValor] = useState(mode === "pagamento" ? parcela.toFixed(2).replace(".", ",") : "");
+  const [data, setData] = useState(periodo ? `${periodo}-01` : new Date().toISOString().slice(0, 10));
+  const [observacao, setObservacao] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  const lancamentosDoPeriodo =
+    mode === "pagamento" && periodo
+      ? debt.lancamentos
+          .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo)
+          .sort((a, b) => a.dataLancamento.localeCompare(b.dataLancamento))
+      : [];
+
+  const handleSubmit = async () => {
+    const v = parseFloat(valor.replace(",", "."));
+    if (!v || v <= 0) {
+      toast.error("Informe um valor maior que zero.");
+      return;
+    }
+    if (!data) {
+      toast.error("Informe a data.");
+      return;
+    }
+    setSaving(true);
+    await registrarLancamentoDivida({
+      dividaId: debt.id,
+      tipo,
+      valor: v,
+      data,
+      observacao: observacao.trim() || undefined,
+    });
+    setSaving(false);
+    onClose();
+  };
+
+  const handleRemove = async (lancamentoId: string) => {
+    setRemovingId(lancamentoId);
+    await removerLancamentoDivida(lancamentoId);
+    setRemovingId(null);
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{mode === "pagamento" ? `Pagamento — ${debt.nome}` : `Ajustar saldo — ${debt.nome}`}</DialogTitle>
+          <DialogDescription>
+            {mode === "pagamento"
+              ? "Pagou mais, menos, ou diferente da parcela estimada? Registre o valor real."
+              : "A dívida cresceu (juros, atraso, nova compra) ou você negociou desconto? Registre aqui — isso não mexe no caixa, só no saldo da dívida."}
+          </DialogDescription>
+        </DialogHeader>
+
+        {lancamentosDoPeriodo.length > 0 && (
+          <div className="space-y-1.5 rounded-md border border-border bg-surface p-2.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              Já lançado neste mês
+            </div>
+            {lancamentosDoPeriodo.map((l) => (
+              <div key={l.id} className="flex items-center justify-between gap-2 text-xs">
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {new Date(`${l.dataLancamento}T00:00:00`).toLocaleDateString("pt-BR")}
+                  {l.observacao ? ` · ${l.observacao}` : ""}
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="num font-medium text-foreground">{formatBRL(l.valor)}</span>
+                  <button
+                    onClick={() => handleRemove(l.id)}
+                    disabled={removingId === l.id}
+                    className="text-muted-foreground hover:text-destructive disabled:opacity-50"
+                    aria-label="Remover lançamento"
+                    title="Remover este lançamento (estorna a transação vinculada, se houver)"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="grid gap-3">
+          {mode === "ajuste" && (
+            <div>
+              <Label className="mb-1.5 block text-xs">O que aconteceu?</Label>
+              <RadioGroup
+                value={tipo}
+                onValueChange={(v) => setTipo(v as typeof tipo)}
+                className="grid grid-cols-2 gap-2"
+              >
+                <Label
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-xs",
+                    tipo === "ajuste_aumento" ? "border-destructive/40 bg-destructive/5" : "border-border",
+                  )}
+                >
+                  <RadioGroupItem value="ajuste_aumento" /> Dívida aumentou
+                </Label>
+                <Label
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-xs",
+                    tipo === "ajuste_reducao"
+                      ? "border-[color:var(--color-success)]/40 bg-[color:var(--color-success)]/5"
+                      : "border-border",
+                  )}
+                >
+                  <RadioGroupItem value="ajuste_reducao" /> Consegui desconto
+                </Label>
+              </RadioGroup>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label className="mb-1.5 block text-xs">Valor (R$)</Label>
+              <Input
+                value={valor}
+                onChange={(e) => setValor(e.target.value)}
+                inputMode="decimal"
+                className="num"
+                placeholder={mode === "pagamento" ? formatBRL(parcela) : "0,00"}
+                autoFocus
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Data</Label>
+              <Input type="date" value={data} onChange={(e) => setData(e.target.value)} className="num" />
+            </div>
+          </div>
+
+          <div>
+            <Label className="mb-1.5 block text-xs">Observação (opcional)</Label>
+            <Input
+              value={observacao}
+              onChange={(e) => setObservacao(e.target.value)}
+              placeholder={mode === "pagamento" ? "Ex.: paguei só a mínima esse mês" : "Ex.: juros por atraso"}
+            />
+          </div>
+
+          {mode === "pagamento" && (
+            <div className="text-[11px] text-muted-foreground">
+              Parcela estimada: <strong className="num text-foreground">{formatBRL(parcela)}</strong> — pode
+              registrar um valor diferente, sem problema.
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={handleSubmit} disabled={saving} className="gap-1.5">
+            {mode === "ajuste" && (tipo === "ajuste_aumento" ? <TrendingUp className="size-3.5" /> : <TrendingDown className="size-3.5" />)}
+            {saving ? "Salvando…" : "Registrar"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
