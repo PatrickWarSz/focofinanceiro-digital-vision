@@ -45,6 +45,34 @@ export function anualParaMensal(taxaAnual: number): number {
   return Math.pow(1 + taxaAnual, 1 / 12) - 1;
 }
 
+/**
+ * Inverso de `mesesParaMeta`: dado um alvo e um prazo em meses, quanto
+ * precisa aportar por mês pra chegar lá — ex.: "quero um Kindle de R$ 900
+ * daqui a 11 meses (Prime Day), quanto guardo por mês?".
+ *
+ * PMT que resolve FV = PV*(1+i)^n + PMT * ((1+i)^n - 1)/i pra PMT:
+ *   PMT = (FV - PV*(1+i)^n) * i / ((1+i)^n - 1)
+ *
+ * `taxaMensal` é opcional (default 0 = sem render nada, cofrinho parado).
+ * Se quiser considerar rendimento (poupança/CDB/Selic), passe a taxa mensal
+ * de `OPCOES_RENDA_FIXA` — o aporte sugerido sai um pouco menor porque os
+ * juros ajudam a completar a meta.
+ */
+export function aporteMensalNecessario(
+  alvo: number,
+  capitalInicial: number,
+  mesesRestantes: number,
+  taxaMensal = 0,
+): number {
+  const faltam = alvo - capitalInicial;
+  if (faltam <= 0) return 0; // meta já batida
+  if (mesesRestantes <= 0) return faltam; // prazo é agora: guarda tudo de uma vez
+  if (taxaMensal === 0) return faltam / mesesRestantes;
+  const fator = Math.pow(1 + taxaMensal, mesesRestantes);
+  const pmt = ((alvo - capitalInicial * fator) * taxaMensal) / (fator - 1);
+  return Math.max(0, pmt);
+}
+
 // ============= Rentabilidades de referência (Brasil, jul/2026, indicativas) =============
 
 export interface OpcaoRenda {

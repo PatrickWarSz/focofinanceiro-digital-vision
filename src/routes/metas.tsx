@@ -9,9 +9,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { ColorPicker } from "@/components/finance/ColorPicker";
+import { PrazoMetaInput } from "@/components/finance/PrazoMetaInput";
 import { EmptyState } from "@/components/ui-extra/EmptyState";
 import { formatBRL } from "@/lib/finance/format";
-import { Plus, Trash2, Target, TrendingUp, Calendar } from "lucide-react";
+import { Plus, Trash2, Target, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { CATEGORY_COLORS } from "@/lib/finance/types";
 
@@ -143,6 +144,15 @@ function MetasPage() {
                 className="num"
               />
             </div>
+            <div className="md:col-span-2">
+              <PrazoMetaInput
+                alvo={draft.alvo}
+                guardado={draft.guardado}
+                prazo={draft.prazo || undefined}
+                onPrazoChange={(iso) => setDraft({ ...draft, prazo: iso ?? "" })}
+                onAplicarSugestao={(valor) => setDraft({ ...draft, contribuicaoMensal: valor })}
+              />
+            </div>
             <div>
               <Label className="mb-1.5 block text-xs">Contribuição mensal (R$)</Label>
               <Input
@@ -155,14 +165,9 @@ function MetasPage() {
                 placeholder="Ex.: 200"
                 className="num"
               />
-            </div>
-            <div>
-              <Label className="mb-1.5 block text-xs">Prazo (opcional)</Label>
-              <Input
-                type="date"
-                value={draft.prazo}
-                onChange={(e) => setDraft({ ...draft, prazo: e.target.value })}
-              />
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                Preenchido pelo botão "Usar valor" acima, mas você pode ajustar na mão.
+              </p>
             </div>
             <div>
               <Label className="mb-1.5 block text-xs">Cor</Label>
@@ -287,15 +292,17 @@ function MetasPage() {
                   </div>
                 )}
 
-                {g.prazo && (
-                  <div className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <Calendar className="size-3" />
-                    Prazo: {new Date(g.prazo).toLocaleDateString("pt-BR")}
-                    {!done && dataProjetada && dataProjetada > new Date(g.prazo) && (
-                      <span className="ml-1 font-medium text-amber-600 dark:text-amber-400">
-                        · no ritmo atual, vai passar do prazo
-                      </span>
-                    )}
+                {!done && (
+                  <div className="mt-3 border-t border-border pt-3">
+                    <PrazoMetaInput
+                      alvo={g.alvo}
+                      guardado={g.guardado}
+                      prazo={g.prazo}
+                      onPrazoChange={(iso) => updateGoal(g.id, { prazo: iso })}
+                      onAplicarSugestao={(valor) =>
+                        updateGoal(g.id, { contribuicaoMensal: valor })
+                      }
+                    />
                   </div>
                 )}
 
