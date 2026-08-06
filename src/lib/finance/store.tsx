@@ -4,7 +4,9 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
+
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
@@ -80,9 +82,13 @@ function skeletonState(): FinanceState {
 }
 
 /**
- * Insere as categorias padrão de essenciais / não essenciais quando o grupo
- * está totalmente vazio e nunca foi semeado neste workspace. Respeita
- * exclusões futuras via flag em localStorage.
+ * Insere as categorias padrão de essenciais / não essenciais que ainda não
+ * existem no workspace. Roda uma única vez por workspace (flag em
+ * localStorage), então exclusões feitas pelo usuário depois são respeitadas.
+ *
+ * Importante: comparamos por NOME, não "grupo está vazio" — o seed do banco
+ * (finan_seed_categorias_padrao) já cria algumas categorias, o que antes
+ * fazia a lista completa nunca ser inserida.
  */
 async function seedDefaultCategoriasIfNeeded(
   workspaceId: string,
@@ -90,17 +96,17 @@ async function seedDefaultCategoriasIfNeeded(
 ): Promise<Category[]> {
   const extras: Category[] = [];
   const groups: { grupo: Category["grupo"]; names: string[]; flag: string }[] = [
-    { grupo: "essencial", names: DEFAULT_ESSENCIAIS, flag: `finan_seed_essenciais_${workspaceId}` },
-    { grupo: "nao_essencial", names: DEFAULT_NAO_ESSENCIAIS, flag: `finan_seed_nao_essenciais_${workspaceId}` },
+    { grupo: "essencial", names: DEFAULT_ESSENCIAIS, flag: `finan_seed_essenciais_v2_${workspaceId}` },
+    { grupo: "nao_essencial", names: DEFAULT_NAO_ESSENCIAIS, flag: `finan_seed_nao_essenciais_v2_${workspaceId}` },
   ];
+  const norm = (s: string) => s.trim().toLowerCase();
   for (const g of groups) {
     if (typeof localStorage !== "undefined" && localStorage.getItem(g.flag)) continue;
-    const hasAny = loaded.categorias.some((c) => c.grupo === g.grupo);
-    if (hasAny) {
-      try { localStorage.setItem(g.flag, "1"); } catch { /* noop */ }
-      continue;
-    }
+    const existentes = new Set(
+      loaded.categorias.filter((c) => c.grupo === g.grupo).map((c) => norm(c.nome)),
+    );
     for (const nome of g.names) {
+      if (existentes.has(norm(nome))) continue;
       const id = crypto.randomUUID();
       extras.push({ id, nome, grupo: g.grupo });
       sync(categoriasApi.insert(id, nome, g.grupo), "seedDefault");
@@ -135,6 +141,9 @@ interface Ctx {
 
   // Categorias
   addCategoria: (nome: string, grupo: Category["grupo"]) => void;
+  /** Retorna o id da categoria com esse nome (cria se não existir). */
+  ensureCategoria: (nome: string, grupo: Category["grupo"]) => string;
+
   updateCategoria: (id: string, patch: Partial<Category>) => void;
   removeCategoria: (id: string) => void;
 
@@ -208,6 +217,9 @@ const FinanceContext = createContext<Ctx | null>(null);
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [state, _setState] = useState<FinanceState>(() => skeletonState());
   const [loading, setLoading] = useState(true);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
 
   useEffect(() => {
     let cancelled = false;
@@ -258,6 +270,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         _setState((s) => ({ ...s, categorias: [...s.categorias, { id, nome, grupo }] }));
         sync(categoriasApi.insert(id, nome, grupo), "addCategoria");
       },
+      ensureCategoria: (nome, grupo) => {
+        const alvo = nome.trim().toLowerCase();
+        const existente = stateRef.current.categorias.find(
+          (c) => c.nome.trim().toLowerCase() === alvo,
+        );
+        if (existente) return existente.id;
+        const id = crypto.randomUUID();
+        const nova: Category = { id, nome: nome.trim(), grupo };
+        stateRef.current = {
+          ...stateRef.current,
+          categorias: [...stateRef.current.categorias, nova],
+        };
+        _setState((s) => ({ ...s, categorias: [...s.categorias, nova] }));
+        sync(categoriasApi.insert(id, nova.nome, grupo), "ensureCategoria");
+        return id;
+      },
+
       updateCategoria: (id, patch) => {
         _setState((s) => ({
           ...s,

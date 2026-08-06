@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as ReservaRouteImport } from './routes/reserva'
 import { Route as RecorrenciasRouteImport } from './routes/recorrencias'
+import { Route as PlanejadorRouteImport } from './routes/planejador'
 import { Route as MetasRouteImport } from './routes/metas'
 import { Route as MaisRouteImport } from './routes/mais'
 import { Route as IndependenciaRouteImport } from './routes/independencia'
@@ -30,6 +31,11 @@ const ReservaRoute = ReservaRouteImport.update({
 const RecorrenciasRoute = RecorrenciasRouteImport.update({
   id: '/recorrencias',
   path: '/recorrencias',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlanejadorRoute = PlanejadorRouteImport.update({
+  id: '/planejador',
+  path: '/planejador',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MetasRoute = MetasRouteImport.update({
@@ -93,6 +99,7 @@ export interface FileRoutesByFullPath {
   '/independencia': typeof IndependenciaRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
+  '/planejador': typeof PlanejadorRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/reserva': typeof ReservaRoute
   '/mes/$mes': typeof MesMesRoute
@@ -107,6 +114,7 @@ export interface FileRoutesByTo {
   '/independencia': typeof IndependenciaRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
+  '/planejador': typeof PlanejadorRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/reserva': typeof ReservaRoute
   '/mes/$mes': typeof MesMesRoute
@@ -122,6 +130,7 @@ export interface FileRoutesById {
   '/independencia': typeof IndependenciaRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
+  '/planejador': typeof PlanejadorRoute
   '/recorrencias': typeof RecorrenciasRoute
   '/reserva': typeof ReservaRoute
   '/mes/$mes': typeof MesMesRoute
@@ -138,6 +147,7 @@ export interface FileRouteTypes {
     | '/independencia'
     | '/mais'
     | '/metas'
+    | '/planejador'
     | '/recorrencias'
     | '/reserva'
     | '/mes/$mes'
@@ -152,6 +162,7 @@ export interface FileRouteTypes {
     | '/independencia'
     | '/mais'
     | '/metas'
+    | '/planejador'
     | '/recorrencias'
     | '/reserva'
     | '/mes/$mes'
@@ -166,6 +177,7 @@ export interface FileRouteTypes {
     | '/independencia'
     | '/mais'
     | '/metas'
+    | '/planejador'
     | '/recorrencias'
     | '/reserva'
     | '/mes/$mes'
@@ -181,6 +193,7 @@ export interface RootRouteChildren {
   IndependenciaRoute: typeof IndependenciaRoute
   MaisRoute: typeof MaisRoute
   MetasRoute: typeof MetasRoute
+  PlanejadorRoute: typeof PlanejadorRoute
   RecorrenciasRoute: typeof RecorrenciasRoute
   ReservaRoute: typeof ReservaRoute
   MesMesRoute: typeof MesMesRoute
@@ -200,6 +213,13 @@ declare module '@tanstack/react-router' {
       path: '/recorrencias'
       fullPath: '/recorrencias'
       preLoaderRoute: typeof RecorrenciasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/planejador': {
+      id: '/planejador'
+      path: '/planejador'
+      fullPath: '/planejador'
+      preLoaderRoute: typeof PlanejadorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/metas': {
@@ -285,6 +305,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndependenciaRoute: IndependenciaRoute,
   MaisRoute: MaisRoute,
   MetasRoute: MetasRoute,
+  PlanejadorRoute: PlanejadorRoute,
   RecorrenciasRoute: RecorrenciasRoute,
   ReservaRoute: ReservaRoute,
   MesMesRoute: MesMesRoute,
