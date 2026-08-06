@@ -210,6 +210,9 @@ const FinanceContext = createContext<Ctx | null>(null);
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [state, _setState] = useState<FinanceState>(() => skeletonState());
   const [loading, setLoading] = useState(true);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
 
   useEffect(() => {
     let cancelled = false;
