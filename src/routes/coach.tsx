@@ -5,7 +5,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui-extra/Section";
 import { useFinance, monthSummary } from "@/lib/finance/store";
 import { MONTHS, type MonthKey } from "@/lib/finance/types";
-import { chatWithCoach } from "@/lib/coach.functions";
+import { chatWithCoach, type AjusteOrcamento } from "@/lib/coach.functions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -20,8 +20,12 @@ import {
   Snowflake,
   PiggyBank,
   HelpCircle,
+  Wand2,
+  Check,
+  CheckCircle2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatBRL } from "@/lib/finance/format";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/coach")({
@@ -46,6 +50,10 @@ interface Msg {
   role: "user" | "assistant";
   content: string;
   createdAt: number;
+  /** Ajustes de orçamento propostos pela IA nessa mensagem (se houver). */
+  ajustes?: AjusteOrcamento[];
+  /** true depois que o usuário confirma e os ajustes são gravados. */
+  ajustesAplicados?: boolean;
 }
 
 function loadMessages(): Msg[] {
@@ -91,12 +99,13 @@ const SUGESTOES: { icon: typeof TrendingDown; label: string; prompt: string }[] 
 ];
 
 function CoachPage() {
-  const { state } = useFinance();
+  const { state, ensureCategoria, setEstimado } = useFinance();
   const chat = useServerFn(chatWithCoach);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const mesAtual: MonthKey = MONTHS[new Date().getMonth()].key;
 
   useEffect(() => {
     setMessages(loadMessages());
@@ -111,7 +120,6 @@ function CoachPage() {
   }, [messages]);
 
   const buildContexto = () => {
-    const mesAtual: MonthKey = MONTHS[new Date().getMonth()].key;
     const summary = monthSummary(state, mesAtual);
     const md = state.meses[mesAtual];
     const mesLabel = MONTHS.find((m) => m.key === mesAtual)?.label ?? mesAtual;
@@ -176,6 +184,21 @@ function CoachPage() {
         guardado: g.guardado,
       })),
       historico,
+      categoriasDisponiveis: state.categorias.slice(0, 200).map((c) => ({
+        nome: c.nome,
+        grupo: c.grupo,
+      })),
+      orcamentoAtual: [
+        ...md.entradas.map((r) => ({ bucket: "entrada" as const, r })),
+        ...md.essenciais.map((r) => ({ bucket: "essencial" as const, r })),
+        ...md.naoEssenciais.map((r) => ({ bucket: "nao_essencial" as const, r })),
+      ]
+        .slice(0, 150)
+        .map(({ bucket, r }) => ({
+          categoria: state.categorias.find((c) => c.id === r.categoriaId)?.nome ?? "—",
+          grupo: bucket,
+          estimado: r.estimado,
+        })),
     };
   };
 
@@ -208,7 +231,8 @@ function CoachPage() {
       const assistant: Msg = {
         id: Math.random().toString(36).slice(2),
         role: "assistant",
-        content: res.content || "(sem resposta)",
+        content: res.resposta || "(sem resposta)",
+        ajustes: res.ajustesOrcamento?.length ? res.ajustesOrcamento : undefined,
         createdAt: Date.now(),
       };
       setMessages((prev) => [...prev, assistant]);
@@ -234,6 +258,24 @@ function CoachPage() {
     setMessages([]);
     window.localStorage.removeItem(STORAGE_KEY);
     toast.success("Conversa limpa");
+  };
+
+  /**
+   * Grava os ajustes de orçamento que a IA propôs — só roda quando o
+   * usuário clica em "Aplicar" no cartão, nunca sozinho. Mesmo mapeamento
+   * grupo → bucket que o Planejador (AiPlanner.tsx) já usa, pra manter
+   * consistência entre as duas features de IA que escrevem estimativas.
+   */
+  const aplicarAjustes = (msgId: string, ajustes: AjusteOrcamento[]) => {
+    for (const a of ajustes) {
+      const bucket = a.grupo === "entrada" ? "entradas" : a.grupo === "essencial" ? "essenciais" : "naoEssenciais";
+      const catId = ensureCategoria(a.categoria, a.grupo);
+      setEstimado(mesAtual, bucket, catId, a.valorSugerido);
+    }
+    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, ajustesAplicados: true } : m)));
+    toast.success(
+      `${ajustes.length} ${ajustes.length === 1 ? "estimativa atualizada" : "estimativas atualizadas"} no orçamento do mês.`,
+    );
   };
 
   return (
@@ -291,7 +333,9 @@ function CoachPage() {
                 </div>
               </div>
             ) : (
-              messages.map((m) => <Bubble key={m.id} msg={m} />)
+              messages.map((m) => (
+                <Bubble key={m.id} msg={m} onAplicarAjustes={aplicarAjustes} />
+              ))
             )}
             {loading && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -335,7 +379,8 @@ function CoachPage() {
               </Button>
             </div>
             <div className="mt-1.5 px-1 text-[10px] text-muted-foreground">
-              O Coach usa seus números atuais a cada mensagem · respostas geradas por IA podem ter erros
+              O Coach usa seus números atuais a cada mensagem · pode propor ajustes de orçamento,
+              mas nada é gravado sem sua confirmação · respostas geradas por IA podem ter erros
             </div>
           </div>
         </div>
@@ -370,8 +415,9 @@ function CoachPage() {
                 <RefreshCw className="size-3" /> Como funciona
               </div>
               <p className="leading-relaxed">
-                Toda mensagem o Coach recebe um resumo atualizado das suas finanças (mês atual, dívidas e
-                metas). Quanto mais você preenche, melhores ficam as respostas.
+                Toda mensagem o Coach recebe um resumo atualizado das suas finanças (mês atual, orçamento,
+                dívidas e metas). Quando fizer sentido, ele propõe ajustar suas estimativas — você revisa
+                em cartões abaixo da resposta e só é gravado no que você clicar "Aplicar".
               </p>
             </div>
           </div>
@@ -381,7 +427,13 @@ function CoachPage() {
   );
 }
 
-function Bubble({ msg }: { msg: Msg }) {
+function Bubble({
+  msg,
+  onAplicarAjustes,
+}: {
+  msg: Msg;
+  onAplicarAjustes: (msgId: string, ajustes: AjusteOrcamento[]) => void;
+}) {
   const isUser = msg.role === "user";
   return (
     <div className={cn("flex gap-2.5", isUser ? "flex-row-reverse" : "flex-row")}>
@@ -393,15 +445,110 @@ function Bubble({ msg }: { msg: Msg }) {
       >
         {isUser ? <UserIcon className="size-3.5" /> : <Bot className="size-3.5" />}
       </div>
-      <div
-        className={cn(
-          "max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
-          isUser
-            ? "rounded-tr-sm bg-primary text-primary-foreground"
-            : "rounded-tl-sm bg-surface text-foreground",
+      <div className="max-w-[80%] space-y-2">
+        <div
+          className={cn(
+            "whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+            isUser
+              ? "rounded-tr-sm bg-primary text-primary-foreground"
+              : "rounded-tl-sm bg-surface text-foreground",
+          )}
+        >
+          {renderInline(msg.content)}
+        </div>
+        {msg.ajustes && msg.ajustes.length > 0 && (
+          <AjustesCard msg={msg} onAplicar={onAplicarAjustes} />
         )}
-      >
-        {renderInline(msg.content)}
+      </div>
+    </div>
+  );
+}
+
+const GRUPO_LABEL: Record<AjusteOrcamento["grupo"], string> = {
+  entrada: "entrada",
+  essencial: "essencial",
+  nao_essencial: "não essencial",
+};
+
+/** Cartão de ajustes de orçamento propostos pelo Coach — revisar e confirmar antes de gravar. */
+function AjustesCard({
+  msg,
+  onAplicar,
+}: {
+  msg: Msg;
+  onAplicar: (msgId: string, ajustes: AjusteOrcamento[]) => void;
+}) {
+  const ajustes = msg.ajustes ?? [];
+  const [ignorados, setIgnorados] = useState<Set<number>>(new Set());
+
+  const toggle = (i: number) =>
+    setIgnorados((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+
+  const selecionados = ajustes.filter((_, i) => !ignorados.has(i));
+
+  return (
+    <div className="w-full rounded-lg border border-primary/30 bg-primary/[0.04] p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
+        <Wand2 className="size-3" /> Ajustes de orçamento propostos
+      </div>
+      <ul className="space-y-1.5">
+        {ajustes.map((a, i) => {
+          const off = ignorados.has(i);
+          return (
+            <li key={i} className={cn("flex items-start gap-2 text-sm", off && "opacity-40")}>
+              {!msg.ajustesAplicados && (
+                <button
+                  type="button"
+                  onClick={() => toggle(i)}
+                  aria-label={off ? "Incluir ajuste" : "Remover ajuste"}
+                  className={cn(
+                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+                    off ? "border-border" : "border-primary bg-primary text-primary-foreground",
+                  )}
+                >
+                  {!off && <Check className="size-3" />}
+                </button>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span className="font-medium">{a.categoria}</span>
+                  <span className="font-mono text-xs">
+                    {formatBRL(a.valorAtual)} <span className="text-muted-foreground">→</span>{" "}
+                    <strong>{formatBRL(a.valorSugerido)}</strong>
+                  </span>
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <span className="rounded-full bg-muted px-1.5 py-0.5 uppercase tracking-wide">
+                    {GRUPO_LABEL[a.grupo]}
+                  </span>
+                  {a.motivo && <span className="truncate">{a.motivo}</span>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-2.5 flex justify-end">
+        {msg.ajustesAplicados ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-success)]">
+            <CheckCircle2 className="size-3.5" /> Aplicado no orçamento
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            disabled={selecionados.length === 0}
+            onClick={() => onAplicar(msg.id, selecionados)}
+          >
+            <Wand2 className="size-3.5" />
+            Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
+          </Button>
+        )}
       </div>
     </div>
   );

@@ -49,10 +49,37 @@ const CoachInputSchema = z.object({
         }),
       )
       .max(12),
+    categoriasDisponiveis: z
+      .array(z.object({ nome: z.string().max(80), grupo: z.enum(["entrada", "essencial", "nao_essencial"]) }))
+      .max(200),
+    orcamentoAtual: z
+      .array(
+        z.object({
+          categoria: z.string().max(80),
+          grupo: z.enum(["entrada", "essencial", "nao_essencial"]),
+          estimado: z.number(),
+        }),
+      )
+      .max(150),
   }),
 });
 
 export type CoachInput = z.infer<typeof CoachInputSchema>;
+
+const AjusteOrcamentoSchema = z.object({
+  categoria: z.string().max(80),
+  grupo: z.enum(["entrada", "essencial", "nao_essencial"]),
+  valorAtual: z.number().nonnegative().default(0),
+  valorSugerido: z.number().nonnegative(),
+  motivo: z.string().max(200).default(""),
+});
+
+const CoachReplySchema = z.object({
+  resposta: z.string().min(1).max(4000),
+  ajustesOrcamento: z.array(AjusteOrcamentoSchema).max(10).default([]),
+});
+
+export type AjusteOrcamento = z.infer<typeof AjusteOrcamentoSchema>;
 
 const SYSTEM_PROMPT = `Você é o "Coach FocoFinanceiro" — um consultor financeiro pessoal brasileiro, próximo, empático e prático. Você atende uma pessoa que está tentando organizar a vida financeira e muitas vezes se sente perdida ou envergonhada com dinheiro.
 
@@ -78,7 +105,35 @@ O QUE VOCÊ NÃO FAZ:
 - Não recomenda investimentos específicos (CDB, ações, cripto).
 - Não promete rentabilidade.
 - Não pede dados sensíveis (CPF, senha, conta).
-- Se a pessoa perguntar algo fora de finanças pessoais, redirecione gentilmente.`;
+- Se a pessoa perguntar algo fora de finanças pessoais, redirecione gentilmente.
+
+NOVA CAPACIDADE — PROPOR AJUSTE DE ORÇAMENTO:
+- Você pode propor mudanças nas estimativas de categoria do orçamento do mês, mas NUNCA aplica
+  sozinho — toda proposta vai no array "ajustesOrcamento" e só é gravada se a pessoa confirmar
+  clicando na interface. Você é só o consultor; quem decide é ela.
+- Proponha quando a pessoa pedir diretamente ("aumenta X", "muda meu orçamento", "reorganiza
+  meus gastos") ou quando fizer sentido óbvio pra responder a pergunta dela (ex.: perguntou "posso
+  gastar mais com delivery?" → pode propor subir a estimativa de delivery e/ou baixar outra pra
+  compensar, mantendo a soma dentro da renda).
+- Reaproveite os NOMES DE CATEGORIA da lista "categoriasDisponiveis" sempre que possível. Só use
+  nome novo quando realmente não existir equivalente.
+- "valorAtual" deve bater com o valor já estimado hoje (veja "orcamentoAtual"); se a categoria
+  ainda não tem estimativa, use 0.
+- Máximo 10 ajustes por resposta. Se a pergunta não pede nem sugere mudança de orçamento, devolva
+  "ajustesOrcamento": [].
+- IMPORTANTE: não repita os valores em R$ dos ajustes dentro do texto de "resposta" — a interface
+  já mostra os números certos em cards logo abaixo da sua mensagem. Fale em termos gerais ("ajustei
+  a estimativa do aluguel aí embaixo, dá uma olhada") pra nunca haver um número no texto diferente
+  do número no card.
+
+FORMATO DE RESPOSTA — responda SEMPRE e SOMENTE com um JSON válido (sem markdown, sem \`\`\`, sem texto fora do JSON):
+{
+  "resposta": "seu texto normal aqui, seguindo todas as regras de estilo acima",
+  "ajustesOrcamento": [
+    {"categoria": "Mercado", "grupo": "essencial", "valorAtual": 600, "valorSugerido": 750, "motivo": "frase curta"}
+  ]
+}
+Se não há ajuste a propor, "ajustesOrcamento" deve ser um array vazio: [].`;
 
 function buildContextoBlock(c: CoachInput["contexto"]): string {
   const top =
@@ -110,6 +165,16 @@ function buildContextoBlock(c: CoachInput["contexto"]): string {
           )
           .join("\n")
       : "  (sem histórico)";
+  const orc =
+    c.orcamentoAtual.length > 0
+      ? c.orcamentoAtual
+          .map((o) => `  • ${o.categoria} [${o.grupo}]: R$${o.estimado.toFixed(2)}/mês`)
+          .join("\n")
+      : "  (orçamento do mês ainda vazio)";
+  const catDisp =
+    c.categoriasDisponiveis.length > 0
+      ? c.categoriasDisponiveis.map((cat) => `  • ${cat.nome} [${cat.grupo}]`).join("\n")
+      : "  (nenhuma cadastrada ainda)";
 
   return `📊 CONTEXTO ATUAL DO USUÁRIO (${c.mesAtual}/${c.ano})
 
@@ -129,6 +194,12 @@ ${div}
 Metas em andamento:
 ${met}
 
+Orçamento (estimativas) já definido pra esse mês:
+${orc}
+
+Categorias já cadastradas no app (reaproveite estes nomes ao propor ajustes):
+${catDisp}
+
 Últimos meses:
 ${hist}
 
@@ -146,11 +217,39 @@ export const chatWithCoach = createServerFn({ method: "POST" })
       ...data.messages.map((m) => ({ role: m.role, content: m.content })),
     ];
 
-    const content = await lovableAiChat({
+    const raw = await lovableAiChat({
       model: "google/gemini-2.5-flash",
       messages,
-      temperature: 0.7,
+      temperature: 0.6,
+      jsonMode: true,
     });
 
-    return { content, generatedAt: new Date().toISOString() };
+    // Mesmo padrão defensivo de parsing usado em ai-plan.functions.ts: a IA
+    // deve devolver só JSON, mas às vezes embrulha em ```json ou sobra texto
+    // em volta — extrai o primeiro bloco {...} antes de validar com Zod.
+    let txt = raw.trim();
+    if (txt.startsWith("```")) txt = txt.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+    const first = txt.indexOf("{");
+    const last = txt.lastIndexOf("}");
+    if (first > 0 || last < txt.length - 1) txt = txt.slice(first, last + 1);
+
+    let parsedRaw: unknown;
+    try {
+      parsedRaw = JSON.parse(txt);
+    } catch {
+      // Fallback: se a IA ignorou o jsonMode e mandou texto puro, ainda assim
+      // respondemos com a conversa (sem ajustes) em vez de quebrar o chat.
+      return { resposta: raw.trim() || "(sem resposta)", ajustesOrcamento: [], generatedAt: new Date().toISOString() };
+    }
+
+    const parsed = CoachReplySchema.safeParse(parsedRaw);
+    if (!parsed.success) {
+      return { resposta: raw.trim() || "(sem resposta)", ajustesOrcamento: [], generatedAt: new Date().toISOString() };
+    }
+
+    return {
+      resposta: parsed.data.resposta,
+      ajustesOrcamento: parsed.data.ajustesOrcamento,
+      generatedAt: new Date().toISOString(),
+    };
   });
