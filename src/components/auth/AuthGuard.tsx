@@ -23,6 +23,26 @@ async function signOutFinanceiroOnly() {
 
 type GuardState = "checking" | "no-module" | "expired" | "ok";
 
+// Último acesso validado neste aparelho. Sem internet não dá pra consultar a
+// assinatura — e travar o app justamente offline seria o pior dos mundos.
+const ACCESS_CACHE_KEY = "focofinanceiro:acesso-liberado:v1";
+
+function marcarAcessoLiberado() {
+  try {
+    localStorage.setItem(ACCESS_CACHE_KEY, String(Date.now()));
+  } catch {
+    /* noop */
+  }
+}
+
+function tinhaAcessoLiberado(): boolean {
+  try {
+    return !!localStorage.getItem(ACCESS_CACHE_KEY);
+  } catch {
+    return false;
+  }
+}
+
 function FullScreenLoader() {
   return (
     <div className="grid min-h-screen place-items-center bg-background">
@@ -160,8 +180,20 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         return;
       }
 
-      const info = await getMyWorkspaceInfo();
+      let info: Awaited<ReturnType<typeof getMyWorkspaceInfo>> = null;
+      try {
+        info = await getMyWorkspaceInfo();
+      } catch {
+        info = null;
+      }
       if (cancelled) return;
+
+      // Offline (ou nuvem fora do ar): se este aparelho já foi liberado antes,
+      // o app abre normalmente com os dados locais.
+      if (!info && (!navigator.onLine || tinhaAcessoLiberado())) {
+        setState("ok");
+        return;
+      }
 
       if (!info || !info.modulosAtivos.includes("foco_financeiro")) {
         setState("no-module");
@@ -178,6 +210,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         return;
       }
 
+      marcarAcessoLiberado();
       setState("ok");
     }
 
