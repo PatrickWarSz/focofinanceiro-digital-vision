@@ -1021,7 +1021,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [state, setState, patchMonth, loading],
+    [state, setState, patchMonth, loading, addDebtLedger],
   );
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
