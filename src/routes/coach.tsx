@@ -189,10 +189,13 @@ function CoachPage() {
         guardado: g.guardado,
       })),
       historico,
-      categoriasDisponiveis: state.categorias.slice(0, 200).map((c) => ({
-        nome: c.nome,
-        grupo: c.grupo,
-      })),
+      categoriasDisponiveis: state.categorias
+        .filter((c) => c.grupo === "entrada" || c.grupo === "essencial" || c.grupo === "nao_essencial")
+        .slice(0, 200)
+        .map((c) => ({
+          nome: c.nome,
+          grupo: c.grupo,
+        })),
       orcamentoAtual: [
         ...md.entradas.map((r) => ({ bucket: "entrada" as const, r })),
         ...md.essenciais.map((r) => ({ bucket: "essencial" as const, r })),
