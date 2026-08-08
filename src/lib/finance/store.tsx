@@ -264,29 +264,64 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   stateRef.current = state;
 
 
+  // Offline-first: mostra o snapshot local na hora e só depois tenta a nuvem.
   useEffect(() => {
     let cancelled = false;
+    startOutbox();
+
     (async () => {
-      const workspaceId = await getMyWorkspaceId();
-      if (!workspaceId) {
-        // Sem workspace = sem assinatura do módulo (RLS bloqueia tudo).
-        // A tela de bloqueio/onboarding é responsabilidade do AuthGuard do SSO.
-        if (!cancelled) setLoading(false);
-        return;
-      }
-      await ensureCategoriasSeeded(workspaceId);
-      const loaded = await loadFinanceState(new Date().getFullYear());
-      const extras = await seedDefaultCategoriasIfNeeded(workspaceId, loaded);
-      if (extras.length) loaded.categorias = [...loaded.categorias, ...extras];
-      if (!cancelled) {
-        _setState(loaded);
+      const ano = new Date().getFullYear();
+
+      const snap = await loadSnapshot(ano);
+      if (snap && !cancelled) {
+        _setState(snap);
         setLoading(false);
       }
+
+      try {
+        const workspaceId = await getMyWorkspaceId();
+        if (!workspaceId) {
+          // Sem workspace = sem assinatura do módulo (RLS bloqueia tudo).
+          // A tela de bloqueio/onboarding é responsabilidade do AuthGuard do SSO.
+          if (!cancelled) setLoading(false);
+          return;
+        }
+
+        // Manda o que ficou pendente antes de reler — senão a nuvem devolveria
+        // uma versão sem as alterações feitas offline.
+        await drainOutbox();
+        if (await hasPendingOps()) {
+          if (!cancelled) setLoading(false);
+          return;
+        }
+
+        await ensureCategoriasSeeded(workspaceId);
+        const loaded = await loadFinanceState(ano);
+        const extras = await seedDefaultCategoriasIfNeeded(workspaceId, loaded);
+        if (extras.length) loaded.categorias = [...loaded.categorias, ...extras];
+        if (!cancelled) {
+          _setState(loaded);
+          setLoading(false);
+        }
+      } catch (err) {
+        // Sem internet: seguimos com o snapshot local (se houver).
+        console.warn("[finance] carga da nuvem falhou, usando dados locais", err);
+        if (!cancelled) setLoading(false);
+      }
     })();
+
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Persiste o snapshot local a cada mudança (debounce curto).
+  useEffect(() => {
+    if (loading) return;
+    const t = setTimeout(() => void saveSnapshot(state), 400);
+    return () => clearTimeout(t);
+  }, [state, loading]);
+
 
   const setState: Ctx["setState"] = useCallback((updater) => {
     _setState((s) => updater(s));
