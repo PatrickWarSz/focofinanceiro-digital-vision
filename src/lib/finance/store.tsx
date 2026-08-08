@@ -6,7 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
@@ -74,10 +73,19 @@ function recomputeSnowballSaldo(
   d: SnowballDebt,
   lancamentos: DividaLancamento[],
 ): Pick<SnowballDebt, "lancamentos" | "valorAtual"> {
-  const totalPago = lancamentos.filter((l) => l.tipo === "pagamento").reduce((a, l) => a + l.valor, 0);
-  const totalAumento = lancamentos.filter((l) => l.tipo === "ajuste_aumento").reduce((a, l) => a + l.valor, 0);
-  const totalReducao = lancamentos.filter((l) => l.tipo === "ajuste_reducao").reduce((a, l) => a + l.valor, 0);
-  return { lancamentos, valorAtual: Math.max(0, d.valorInicial - totalPago + totalAumento - totalReducao) };
+  const totalPago = lancamentos
+    .filter((l) => l.tipo === "pagamento")
+    .reduce((a, l) => a + l.valor, 0);
+  const totalAumento = lancamentos
+    .filter((l) => l.tipo === "ajuste_aumento")
+    .reduce((a, l) => a + l.valor, 0);
+  const totalReducao = lancamentos
+    .filter((l) => l.tipo === "ajuste_reducao")
+    .reduce((a, l) => a + l.valor, 0);
+  return {
+    lancamentos,
+    valorAtual: Math.max(0, d.valorInicial - totalPago + totalAumento - totalReducao),
+  };
 }
 
 function emptyMonth(): MonthData {
@@ -122,8 +130,16 @@ async function seedDefaultCategoriasIfNeeded(
 ): Promise<Category[]> {
   const extras: Category[] = [];
   const groups: { grupo: Category["grupo"]; names: string[]; flag: string }[] = [
-    { grupo: "essencial", names: DEFAULT_ESSENCIAIS, flag: `finan_seed_essenciais_v2_${workspaceId}` },
-    { grupo: "nao_essencial", names: DEFAULT_NAO_ESSENCIAIS, flag: `finan_seed_nao_essenciais_v2_${workspaceId}` },
+    {
+      grupo: "essencial",
+      names: DEFAULT_ESSENCIAIS,
+      flag: `finan_seed_essenciais_v2_${workspaceId}`,
+    },
+    {
+      grupo: "nao_essencial",
+      names: DEFAULT_NAO_ESSENCIAIS,
+      flag: `finan_seed_nao_essenciais_v2_${workspaceId}`,
+    },
   ];
   const norm = (s: string) => s.trim().toLowerCase();
   for (const g of groups) {
@@ -137,12 +153,14 @@ async function seedDefaultCategoriasIfNeeded(
       extras.push({ id, nome, grupo: g.grupo });
       sync(categoriasApi.insert(id, nome, g.grupo), "seedDefault");
     }
-    try { localStorage.setItem(g.flag, "1"); } catch { /* noop */ }
+    try {
+      localStorage.setItem(g.flag, "1");
+    } catch {
+      /* noop */
+    }
   }
   return extras;
 }
-
-
 
 /** Roda uma escrita no Supabase em background; nunca deixa a UI travada ou quebrada. */
 function sync(promise: PromiseLike<{ error: unknown } | unknown> | unknown, label: string) {
@@ -263,7 +281,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state);
   stateRef.current = state;
 
-
   // Offline-first: mostra o snapshot local na hora e só depois tenta a nuvem.
   useEffect(() => {
     let cancelled = false;
@@ -322,62 +339,86 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [state, loading]);
 
-
   const setState: Ctx["setState"] = useCallback((updater) => {
     _setState((s) => updater(s));
   }, []);
 
-  const patchMonth: Ctx["patchMonth"] = useCallback((mes, patch) => {
-    _setState((s) => ({
-      ...s,
-      meses: { ...s.meses, [mes]: { ...s.meses[mes], ...patch } },
-    }));
-    if ("notas" in patch) sync(mesApi.setNotas(state.ano, mes, patch.notas ?? ""), "patchMonth.notas");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.ano]);
+  const patchMonth: Ctx["patchMonth"] = useCallback(
+    (mes, patch) => {
+      _setState((s) => ({
+        ...s,
+        meses: { ...s.meses, [mes]: { ...s.meses[mes], ...patch } },
+      }));
+      if ("notas" in patch)
+        sync(mesApi.setNotas(state.ano, mes, patch.notas ?? ""), "patchMonth.notas");
+    },
+    [state.ano],
+  );
 
-  const addDebtLedger: Ctx["addDebtLedger"] = useCallback(async ({
-        dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
-      }) => {
-        const { data: res, error } = await dividaLancamentosApi.registrar({
-          dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
-        });
-        if (error || !res?.lancamento) {
-          toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
-          return false;
-        }
-        const lancamento = toLancamento(res.lancamento);
-        _setState((s) => {
-          const next: FinanceState = {
-            ...s,
-            snowball: s.snowball.map((d) =>
-              d.id === dividaId ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d,
-            ),
-          };
-          // Quando o banco criou a saída real no extrato, espelha localmente
-          // pra o mês já refletir o pagamento sem recarregar tudo.
-          if (lancamento.transacaoId && categoriaId) {
-            const mesKey = numberToMonthKey(Number(lancamento.dataLancamento.slice(5, 7)));
-            const md = next.meses[mesKey];
-            if (md) {
-              const nome = s.snowball.find((d) => d.id === dividaId)?.nome ?? "dívida";
-              const tx: Transaction = {
-                id: lancamento.transacaoId,
-                data: lancamento.dataLancamento,
-                tipo: "saida",
-                categoriaId,
-                descricao: `Pagamento — ${nome}`,
-                valor: lancamento.valor,
-                formaPagamento: formaPagamento ?? "Pix",
-                snowballDebtId: dividaId,
-              };
-              next.meses = { ...next.meses, [mesKey]: { ...md, transactions: [tx, ...md.transactions] } };
-            }
+  const addDebtLedger: Ctx["addDebtLedger"] = useCallback(
+    async ({
+      dividaId,
+      tipo,
+      valor,
+      data,
+      observacao,
+      valorEsperado,
+      categoriaId,
+      formaPagamento,
+    }) => {
+      const { data: res, error } = await dividaLancamentosApi.registrar({
+        dividaId,
+        tipo,
+        valor,
+        data,
+        observacao,
+        valorEsperado,
+        categoriaId,
+        formaPagamento,
+      });
+      if (error || !res?.lancamento) {
+        toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
+        return false;
+      }
+      const lancamento = toLancamento(res.lancamento);
+      _setState((s) => {
+        const next: FinanceState = {
+          ...s,
+          snowball: s.snowball.map((d) =>
+            d.id === dividaId
+              ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) }
+              : d,
+          ),
+        };
+        // Quando o banco criou a saída real no extrato, espelha localmente
+        // pra o mês já refletir o pagamento sem recarregar tudo.
+        if (lancamento.transacaoId && categoriaId) {
+          const mesKey = numberToMonthKey(Number(lancamento.dataLancamento.slice(5, 7)));
+          const md = next.meses[mesKey];
+          if (md) {
+            const nome = s.snowball.find((d) => d.id === dividaId)?.nome ?? "dívida";
+            const tx: Transaction = {
+              id: lancamento.transacaoId,
+              data: lancamento.dataLancamento,
+              tipo: "saida",
+              categoriaId,
+              descricao: `Pagamento — ${nome}`,
+              valor: lancamento.valor,
+              formaPagamento: formaPagamento ?? "Pix",
+              snowballDebtId: dividaId,
+            };
+            next.meses = {
+              ...next.meses,
+              [mesKey]: { ...md, transactions: [tx, ...md.transactions] },
+            };
           }
-          return next;
-        });
-        return true;
-      }, []);
+        }
+        return next;
+      });
+      return true;
+    },
+    [],
+  );
 
   const value: Ctx = useMemo(
     () => ({
@@ -431,7 +472,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           ...s,
           cartoes: s.cartoes.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         }));
-        if (patch.nome !== undefined) sync(cartoesApi.update(id, { nome: patch.nome }), "updateCartao");
+        if (patch.nome !== undefined)
+          sync(cartoesApi.update(id, { nome: patch.nome }), "updateCartao");
       },
       removeCartao: (id) => {
         _setState((s) => ({ ...s, cartoes: s.cartoes.filter((c) => c.id !== id) }));
@@ -480,7 +522,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const md = s.meses[mes];
           return {
             ...s,
-            meses: { ...s.meses, [mes]: { ...md, transactions: [{ ...t, id }, ...md.transactions] } },
+            meses: {
+              ...s.meses,
+              [mes]: { ...md, transactions: [{ ...t, id }, ...md.transactions] },
+            },
           };
         });
         sync(transacoesApi.insert(id, mes, state.ano, t), "addTransaction");
@@ -489,7 +534,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const g = state.metas.find((m) => m.id === t.goalId);
           if (g) {
             const novo = g.guardado + t.valor;
-            _setState((s) => ({ ...s, metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)) }));
+            _setState((s) => ({
+              ...s,
+              metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)),
+            }));
             sync(metasApi.update(g.id, { guardado: novo }), "addTransaction.goalGuardado");
           }
         }
@@ -508,14 +556,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               })
               .then(({ data: res, error }) => {
                 if (error || !res?.lancamento) {
-                  toast.error(error?.message ?? "Pagamento registrado no caixa, mas não na Bola de Neve. Confira manualmente.");
+                  toast.error(
+                    error?.message ??
+                      "Pagamento registrado no caixa, mas não na Bola de Neve. Confira manualmente.",
+                  );
                   return;
                 }
                 const lancamento = toLancamento(res.lancamento);
 
                 _setState((s) => ({
                   ...s,
-                  snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d)),
+                  snowball: s.snowball.map((d) =>
+                    d.id === debt.id
+                      ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) }
+                      : d,
+                  ),
                 }));
               });
           }
@@ -528,7 +583,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             ...s,
             meses: {
               ...s.meses,
-              [mes]: { ...md, transactions: md.transactions.map((t) => (t.id === id ? { ...t, ...patch } : t)) },
+              [mes]: {
+                ...md,
+                transactions: md.transactions.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+              },
             },
           };
         });
@@ -548,7 +606,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const antiga = state.meses[mes].transactions.find((t) => t.id === id);
         _setState((s) => {
           const md = s.meses[mes];
-          return { ...s, meses: { ...s.meses, [mes]: { ...md, transactions: md.transactions.filter((t) => t.id !== id) } } };
+          return {
+            ...s,
+            meses: {
+              ...s.meses,
+              [mes]: { ...md, transactions: md.transactions.filter((t) => t.id !== id) },
+            },
+          };
         });
         sync(transacoesApi.remove(id), "removeTransaction");
         // Reverter aporte de meta
@@ -556,20 +620,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const g = state.metas.find((m) => m.id === antiga.goalId);
           if (g) {
             const novo = Math.max(0, g.guardado - antiga.valor);
-            _setState((s) => ({ ...s, metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)) }));
+            _setState((s) => ({
+              ...s,
+              metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)),
+            }));
             sync(metasApi.update(g.id, { guardado: novo }), "removeTransaction.goalGuardado");
           }
         }
         // Reverter pagamento de dívida — busca pelo transacao_id no razão local, não
         // pelo snowballDebtId (que nunca foi persistido em finan_transacoes e some
         // após um reload). O vínculo real mora em finan_dividas_lancamentos.
-        const debtComLancamento = state.snowball.find((d) => d.lancamentos.some((l) => l.transacaoId === id));
+        const debtComLancamento = state.snowball.find((d) =>
+          d.lancamentos.some((l) => l.transacaoId === id),
+        );
         if (debtComLancamento) {
           _setState((s) => ({
             ...s,
             snowball: s.snowball.map((d) =>
               d.id === debtComLancamento.id
-                ? { ...d, ...recomputeSnowballSaldo(d, d.lancamentos.filter((l) => l.transacaoId !== id)) }
+                ? {
+                    ...d,
+                    ...recomputeSnowballSaldo(
+                      d,
+                      d.lancamentos.filter((l) => l.transacaoId !== id),
+                    ),
+                  }
                 : d,
             ),
           }));
@@ -582,14 +657,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const id = crypto.randomUUID();
         _setState((s) => {
           const md = s.meses[mes];
-          return { ...s, meses: { ...s.meses, [mes]: { ...md, debts: [...md.debts, { ...d, id }] } } };
+          return {
+            ...s,
+            meses: { ...s.meses, [mes]: { ...md, debts: [...md.debts, { ...d, id }] } },
+          };
         });
         sync(dividasApi.insert(id, state.ano, mes, d), "addDebt");
       },
       updateDebt: (mes, id, patch) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return { ...s, meses: { ...s.meses, [mes]: { ...md, debts: md.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) } } };
+          return {
+            ...s,
+            meses: {
+              ...s.meses,
+              [mes]: { ...md, debts: md.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) },
+            },
+          };
         });
         const dbPatch: Record<string, unknown> = {};
         if (patch.nome !== undefined) dbPatch.nome = patch.nome;
@@ -601,7 +685,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       removeDebt: (mes, id) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return { ...s, meses: { ...s.meses, [mes]: { ...md, debts: md.debts.filter((d) => d.id !== id) } } };
+          return {
+            ...s,
+            meses: { ...s.meses, [mes]: { ...md, debts: md.debts.filter((d) => d.id !== id) } },
+          };
         });
         sync(dividasApi.remove(id), "removeDebt");
       },
@@ -611,7 +698,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const id = crypto.randomUUID();
         _setState((s) => {
           const md = s.meses[mes];
-          return { ...s, meses: { ...s.meses, [mes]: { ...md, contributions: [...md.contributions, { ...c, id }] } } };
+          return {
+            ...s,
+            meses: {
+              ...s.meses,
+              [mes]: { ...md, contributions: [...md.contributions, { ...c, id }] },
+            },
+          };
         });
         sync(contribuicoesApi.insert(id, state.ano, mes, c), "addContribution");
       },
@@ -620,7 +713,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           const md = s.meses[mes];
           return {
             ...s,
-            meses: { ...s.meses, [mes]: { ...md, contributions: md.contributions.map((c) => (c.id === id ? { ...c, ...patch } : c)) } },
+            meses: {
+              ...s.meses,
+              [mes]: {
+                ...md,
+                contributions: md.contributions.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+              },
+            },
           };
         });
         const dbPatch: Record<string, unknown> = {};
@@ -633,7 +732,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       removeContribution: (mes, id) => {
         _setState((s) => {
           const md = s.meses[mes];
-          return { ...s, meses: { ...s.meses, [mes]: { ...md, contributions: md.contributions.filter((c) => c.id !== id) } } };
+          return {
+            ...s,
+            meses: {
+              ...s.meses,
+              [mes]: { ...md, contributions: md.contributions.filter((c) => c.id !== id) },
+            },
+          };
         });
         sync(contribuicoesApi.remove(id), "removeContribution");
       },
@@ -641,11 +746,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // ---------------- Recorrências ----------------
       addRecurrence: (r) => {
         const id = crypto.randomUUID();
-        _setState((s) => ({ ...s, recorrencias: [...s.recorrencias, { ...r, id, aplicadoEm: [] }] }));
+        _setState((s) => ({
+          ...s,
+          recorrencias: [...s.recorrencias, { ...r, id, aplicadoEm: [] }],
+        }));
         sync(recorrenciasApi.insert(id, r), "addRecurrence");
       },
       updateRecurrence: (id, patch) => {
-        _setState((s) => ({ ...s, recorrencias: s.recorrencias.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
+        _setState((s) => ({
+          ...s,
+          recorrencias: s.recorrencias.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+        }));
         const dbPatch: Record<string, unknown> = {};
         if (patch.ativo !== undefined) dbPatch.ativo = patch.ativo;
         if (patch.tipo !== undefined) dbPatch.tipo = patch.tipo;
@@ -662,7 +773,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           ...s,
           recorrencias: s.recorrencias.filter((r) => r.id !== id),
           meses: Object.fromEntries(
-            Object.entries(s.meses).map(([k, md]) => [k, { ...md, transactions: md.transactions.filter((t) => t.recurrenceId !== id) }]),
+            Object.entries(s.meses).map(([k, md]) => [
+              k,
+              { ...md, transactions: md.transactions.filter((t) => t.recurrenceId !== id) },
+            ]),
           ) as Record<MonthKey, MonthData>,
         }));
         // ON DELETE SET NULL cuida das transações no banco; aqui só removemos a regra.
@@ -694,15 +808,25 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             novas.push(novaTransacao);
             count++;
             const novoAplicadoEm = [...r.aplicadoEm, mes];
-            sync(transacoesApi.insert(novaTransacao.id, mes, s.ano, novaTransacao), "applyRecurrences.insert");
             sync(
-              recorrenciasApi.markApplied(r.id, novoAplicadoEm.map((m) => periodoKey(s.ano, m))),
+              transacoesApi.insert(novaTransacao.id, mes, s.ano, novaTransacao),
+              "applyRecurrences.insert",
+            );
+            sync(
+              recorrenciasApi.markApplied(
+                r.id,
+                novoAplicadoEm.map((m) => periodoKey(s.ano, m)),
+              ),
               "applyRecurrences.markApplied",
             );
             return { ...r, aplicadoEm: novoAplicadoEm };
           });
           if (count === 0) return s;
-          return { ...s, recorrencias: updatedRec, meses: { ...s.meses, [mes]: { ...md, transactions: [...novas, ...md.transactions] } } };
+          return {
+            ...s,
+            recorrencias: updatedRec,
+            meses: { ...s.meses, [mes]: { ...md, transactions: [...novas, ...md.transactions] } },
+          };
         });
         return count;
       },
@@ -714,7 +838,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         sync(metasApi.insert(id, g), "addGoal");
       },
       updateGoal: (id, patch) => {
-        _setState((s) => ({ ...s, metas: s.metas.map((g) => (g.id === id ? { ...g, ...patch } : g)) }));
+        _setState((s) => ({
+          ...s,
+          metas: s.metas.map((g) => (g.id === id ? { ...g, ...patch } : g)),
+        }));
         const dbPatch: Record<string, unknown> = {};
         if (patch.nome !== undefined) dbPatch.nome = patch.nome;
         if (patch.alvo !== undefined) dbPatch.alvo = patch.alvo;
@@ -722,7 +849,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (patch.prazo !== undefined) dbPatch.prazo = patch.prazo;
         if (patch.cor !== undefined) dbPatch.cor = patch.cor;
         if (patch.descricao !== undefined) dbPatch.descricao = patch.descricao;
-        if (patch.contribuicaoMensal !== undefined) dbPatch.contribuicao_mensal = patch.contribuicaoMensal;
+        if (patch.contribuicaoMensal !== undefined)
+          dbPatch.contribuicao_mensal = patch.contribuicaoMensal;
         sync(metasApi.update(id, dbPatch), "updateGoal");
       },
       removeGoal: (id) => {
@@ -733,11 +861,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // ---------------- Bola de Neve ----------------
       addSnowball: (d) => {
         const id = crypto.randomUUID();
-        _setState((s) => ({ ...s, snowball: [...s.snowball, { ...d, id, pagamentos: {}, lancamentos: [] }] }));
+        _setState((s) => ({
+          ...s,
+          snowball: [...s.snowball, { ...d, id, pagamentos: {}, lancamentos: [] }],
+        }));
         sync(snowballApi.insert(id, d), "addSnowball");
       },
       updateSnowball: (id, patch) => {
-        _setState((s) => ({ ...s, snowball: s.snowball.map((d) => (d.id === id ? { ...d, ...patch } : d)) }));
+        _setState((s) => ({
+          ...s,
+          snowball: s.snowball.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+        }));
         const dbPatch: Record<string, unknown> = {};
         if (patch.nome !== undefined) dbPatch.nome = patch.nome;
         if (patch.valorInicial !== undefined) dbPatch.valor_inicial = patch.valorInicial;
@@ -770,7 +904,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         _setState((s) => ({
           ...s,
           snowball: s.snowball.map((d) =>
-            d.id === debt.id ? { ...d, ...recomputeSnowballSaldo(d, d.lancamentos.filter((l) => l.id !== lancamentoId)) } : d,
+            d.id === debt.id
+              ? {
+                  ...d,
+                  ...recomputeSnowballSaldo(
+                    d,
+                    d.lancamentos.filter((l) => l.id !== lancamentoId),
+                  ),
+                }
+              : d,
           ),
         }));
         toast.success("Lançamento removido.");
@@ -788,7 +930,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           ok = true;
           for (const grupo of ["entradas", "essenciais", "naoEssenciais"] as const) {
             for (const row of prevMd[grupo]) {
-              sync(mesApi.setEstimado(s.ano, mes, grupo, row.categoriaId, row.estimado), "copyPlanFromPreviousMonth");
+              sync(
+                mesApi.setEstimado(s.ano, mes, grupo, row.categoriaId, row.estimado),
+                "copyPlanFromPreviousMonth",
+              );
             }
           }
           return {
@@ -832,26 +977,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           _setState(parsed);
           // Best-effort: reenvia tudo pro Supabase em background.
           void (async () => {
-            for (const c of parsed.categorias) sync(categoriasApi.insert(c.id, c.nome, c.grupo), "importJSON.categoria");
+            for (const c of parsed.categorias)
+              sync(categoriasApi.insert(c.id, c.nome, c.grupo), "importJSON.categoria");
             for (const c of parsed.cartoes) {
               sync(cartoesApi.insert(c.id, c.nome), "importJSON.cartao");
               for (const [mes, valor] of Object.entries(c.faturaInicial ?? {})) {
-                sync(cartoesApi.setFaturaInicial(c.id, parsed.ano, mes as MonthKey, valor as number), "importJSON.faturaInicial");
+                sync(
+                  cartoesApi.setFaturaInicial(c.id, parsed.ano, mes as MonthKey, valor as number),
+                  "importJSON.faturaInicial",
+                );
               }
             }
             for (const [mes, md] of Object.entries(parsed.meses) as [MonthKey, MonthData][]) {
               for (const grupo of ["entradas", "essenciais", "naoEssenciais"] as const) {
-                for (const row of md[grupo]) sync(mesApi.setEstimado(parsed.ano, mes, grupo, row.categoriaId, row.estimado), "importJSON.estimado");
+                for (const row of md[grupo])
+                  sync(
+                    mesApi.setEstimado(parsed.ano, mes, grupo, row.categoriaId, row.estimado),
+                    "importJSON.estimado",
+                  );
               }
-              for (const inv of md.invoices) sync(mesApi.setInvoicePago(parsed.ano, mes, inv.cardId, inv.valorPago), "importJSON.invoice");
-              for (const t of md.transactions) sync(transacoesApi.insert(t.id, mes, parsed.ano, t), "importJSON.transacao");
-              for (const d of md.debts) sync(dividasApi.insert(d.id, parsed.ano, mes, d), "importJSON.divida");
-              for (const c of md.contributions) sync(contribuicoesApi.insert(c.id, parsed.ano, mes, c), "importJSON.contribuicao");
+              for (const inv of md.invoices)
+                sync(
+                  mesApi.setInvoicePago(parsed.ano, mes, inv.cardId, inv.valorPago),
+                  "importJSON.invoice",
+                );
+              for (const t of md.transactions)
+                sync(transacoesApi.insert(t.id, mes, parsed.ano, t), "importJSON.transacao");
+              for (const d of md.debts)
+                sync(dividasApi.insert(d.id, parsed.ano, mes, d), "importJSON.divida");
+              for (const c of md.contributions)
+                sync(contribuicoesApi.insert(c.id, parsed.ano, mes, c), "importJSON.contribuicao");
               if (md.notas) sync(mesApi.setNotas(parsed.ano, mes, md.notas), "importJSON.notas");
             }
-            for (const r of parsed.recorrencias) sync(recorrenciasApi.insert(r.id, r), "importJSON.recorrencia");
+            for (const r of parsed.recorrencias)
+              sync(recorrenciasApi.insert(r.id, r), "importJSON.recorrencia");
             for (const g of parsed.metas) sync(metasApi.insert(g.id, g), "importJSON.meta");
-            for (const d of parsed.snowball) sync(snowballApi.insert(d.id, d), "importJSON.snowball");
+            for (const d of parsed.snowball)
+              sync(snowballApi.insert(d.id, d), "importJSON.snowball");
           })();
           return true;
         } catch {
@@ -885,7 +1047,9 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const lancamentosPagamentoDoMes = state.snowball.flatMap((d) =>
     d.lancamentos.filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo),
   );
-  const transacaoIdsDeDivida = new Set(lancamentosPagamentoDoMes.map((l) => l.transacaoId).filter(Boolean));
+  const transacaoIdsDeDivida = new Set(
+    lancamentosPagamentoDoMes.map((l) => l.transacaoId).filter(Boolean),
+  );
 
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
@@ -893,7 +1057,13 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const dividasEstimado =
     md.debts.reduce((a, b) => a + (b.estimado || 0), 0) +
     state.snowball
-      .filter((d) => d.valorAtual > 0 || d.lancamentos.some((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo))
+      .filter(
+        (d) =>
+          d.valorAtual > 0 ||
+          d.lancamentos.some(
+            (l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo,
+          ),
+      )
       .reduce((a, d) => a + (d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal), 0);
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
@@ -936,7 +1106,12 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   }, 0);
 
   const saidaEstimadaTotal =
-    essencialEstimado + naoEssEstimado + cardFaturaEstimada + dividasEstimado + contribEstimada - pagoNoProxMes;
+    essencialEstimado +
+    naoEssEstimado +
+    cardFaturaEstimada +
+    dividasEstimado +
+    contribEstimada -
+    pagoNoProxMes;
   const saidaRealTotal = pagoAVista + faturaPaga + dividasPagas + contribFeitas;
 
   return {

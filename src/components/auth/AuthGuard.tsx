@@ -1,10 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Sparkles, AlertTriangle } from "lucide-react";
-import {
-  completeFinanceAuthHandoff,
-  prepareFinanceAuthRedirect,
-  supabase,
-} from "@/lib/supabase";
+import { completeFinanceAuthHandoff, prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
 import { getMyWorkspaceInfo, createFinanceiroCheckout } from "@/lib/finance/api";
 
 const AUTH_HUB_URL =
