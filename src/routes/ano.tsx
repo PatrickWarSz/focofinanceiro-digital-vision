@@ -21,7 +21,6 @@ import {
   YAxis,
 } from "recharts";
 import { ArrowRight, Settings, Sparkles, TrendingUp } from "lucide-react";
-import { AiInsights } from "@/components/finance/AiInsights";
 import { ProjecaoAnual } from "@/components/finance/ProjecaoAnual";
 import { projetar12Meses } from "@/lib/finance/calculations";
 
@@ -124,16 +123,19 @@ function DashboardPage() {
       </Section>
 
       <Section
-        title="Insights de IA"
-        description="Diagnóstico do mês, alertas e próximas ações sugeridas pela IA."
+        title="Quer uma leitura em texto desses números?"
+        description="O Consultor IA já conhece seu ano inteiro — pergunta e ele te explica em linguagem simples."
         className="mt-6"
-        action={
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-primary">
-            <Sparkles className="size-3" /> beta
-          </span>
-        }
       >
-        <AiInsights />
+        <Link
+          to="/coach"
+          className="group flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-4 transition-colors hover:bg-primary/[0.07]"
+        >
+          <span className="flex items-center gap-2.5 text-sm font-medium text-foreground">
+            <Sparkles className="size-4 text-primary" /> Abrir Consultor IA
+          </span>
+          <ArrowRight className="size-4 text-primary transition-transform group-hover:translate-x-0.5" />
+        </Link>
       </Section>
 
 

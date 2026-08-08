@@ -9,7 +9,6 @@ import {
   ShieldCheck,
   Rocket,
   Settings,
-  Wand2,
   ChevronRight,
 } from "lucide-react";
 
@@ -29,7 +28,6 @@ const PLANEJAMENTO: {
   title: string;
   description: string;
 }[] = [
-  { to: "/planejador", icon: Wand2, title: "Consultor IA", description: "Conte sua situação e a IA monta e aplica seu plano." },
   { to: "/calendario", icon: CalendarCheck, title: "Calendário", description: "Contas e vencimentos do mês." },
   { to: "/recorrencias", icon: Repeat, title: "Recorrências", description: "Lançamentos que se repetem todo mês." },
   { to: "/dividas", icon: Snowflake, title: "Bola de Neve", description: "Estratégia de quitação de dívidas." },

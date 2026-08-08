@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui-extra/Section";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { AiPlanner } from "@/components/finance/AiPlanner";
 import { useFinance, monthSummary } from "@/lib/finance/store";
 import { MONTHS, type MonthKey } from "@/lib/finance/types";
 import { chatWithCoach, type AjusteOrcamento } from "@/lib/coach.functions";
@@ -23,6 +25,7 @@ import {
   Wand2,
   Check,
   CheckCircle2,
+  MessageCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/finance/format";
@@ -31,11 +34,11 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/coach")({
   head: () => ({
     meta: [
-      { title: "Coach IA · FocoFinanceiro" },
+      { title: "Consultor IA · FocoFinanceiro" },
       {
         name: "description",
         content:
-          "Converse com seu consultor financeiro pessoal. Ele conhece seus números e te ajuda a decidir.",
+          "Converse com seu consultor financeiro pessoal ou deixe a IA montar o planejamento do mês inteiro por você.",
       },
     ],
   }),
@@ -106,6 +109,8 @@ function CoachPage() {
   const [loading, setLoading] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const mesAtual: MonthKey = MONTHS[new Date().getMonth()].key;
+  const [tab, setTab] = useState<"conversa" | "plano">("conversa");
+  const [mesPlano, setMesPlano] = useState<MonthKey>(mesAtual);
 
   useEffect(() => {
     setMessages(loadMessages());
@@ -282,9 +287,10 @@ function CoachPage() {
     <AppShell>
       <PageHeader
         eyebrow="IA · seu lado"
-        title="Coach FocoFinanceiro"
-        description="Converse à vontade. O Coach já conhece seus números do mês e te ajuda a decidir sem julgamento."
+        title="Consultor IA"
+        description="Converse à vontade ou peça um planejamento completo do mês. Nada é gravado no programa sem você confirmar."
         action={
+          tab === "conversa" &&
           messages.length > 0 && (
             <Button variant="outline" size="sm" onClick={clearChat} className="gap-1.5">
               <Trash2 className="size-3.5" /> Limpar conversa
@@ -293,7 +299,18 @@ function CoachPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as "conversa" | "plano")}>
+        <TabsList className="mb-4">
+          <TabsTrigger value="conversa" className="gap-1.5">
+            <MessageCircle className="size-3.5" /> Conversa
+          </TabsTrigger>
+          <TabsTrigger value="plano" className="gap-1.5">
+            <Wand2 className="size-3.5" /> Plano completo
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="conversa" className="mt-0">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
         {/* Chat */}
         <div className="flex h-[calc(100vh-220px)] min-h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-card">
           {/* Mensagens */}
@@ -423,6 +440,30 @@ function CoachPage() {
           </div>
         </aside>
       </div>
+        </TabsContent>
+
+        <TabsContent value="plano" className="mt-0">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">Aplicar no mês:</span>
+            {MONTHS.map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setMesPlano(m.key)}
+                className={cn(
+                  "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                  mesPlano === m.key
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted",
+                )}
+              >
+                {m.short}
+              </button>
+            ))}
+          </div>
+          <AiPlanner mes={mesPlano} />
+        </TabsContent>
+      </Tabs>
     </AppShell>
   );
 }
