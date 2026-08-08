@@ -170,8 +170,19 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         await supabase!.auth.initialize();
       }
 
-      const { data } = await supabase!.auth.getSession();
-      if (!data.session) {
+      const { data: sessionData } = await supabase!.auth.getSession();
+      if (!sessionData.session) {
+        redirectToLogin();
+        return;
+      }
+
+      // getSession() só lê o token local — não garante que o usuário ainda
+      // existe no Supabase. getUser() revalida contra o servidor a cada
+      // checagem, então uma conta apagada/revogada é barrada aqui, na hora,
+      // em vez de só ser pega depois por uma tela que depende de RLS.
+      const { data: userData, error: userError } = await supabase!.auth.getUser();
+      if (userError || !userData.user) {
+        await signOutFinanceiroOnly();
         redirectToLogin();
         return;
       }
@@ -184,9 +195,11 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       }
       if (cancelled) return;
 
-      // Offline (ou nuvem fora do ar): se este aparelho já foi liberado antes,
-      // o app abre normalmente com os dados locais.
-      if (!info && (!navigator.onLine || tinhaAcessoLiberado())) {
+      // Offline de verdade: sem internet, se este aparelho já foi liberado
+      // antes, o app abre com os dados locais. Isso NÃO cobre "online mas
+      // sem permissão" — usuário apagado ou RLS bloqueando tem que cair no
+      // bloqueio abaixo, mesmo que este aparelho já tenha tido acesso um dia.
+      if (!info && !navigator.onLine && tinhaAcessoLiberado()) {
         setState("ok");
         return;
       }

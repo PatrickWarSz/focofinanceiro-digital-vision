@@ -19,9 +19,17 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
     if (!supabase) return;
     let alive = true;
     const load = async () => {
-      const { data } = await supabase!.auth.getUser();
+      const { data, error } = await supabase!.auth.getUser();
       const u = data.user;
-      if (!u || !alive) return;
+      if (error || !u) {
+        // Sessão local existia mas a conta não existe mais no servidor —
+        // força saída em vez de só esconder o menu. O AuthGuard escuta
+        // SIGNED_OUT e redireciona pro login.
+        if (alive) setUser(null);
+        await supabase!.auth.signOut({ scope: "local" });
+        return;
+      }
+      if (!alive) return;
       const meta = (u.user_metadata ?? {}) as Record<string, string>;
       const name =
         meta.full_name || meta.name || (u.email ? u.email.split("@")[0] : "Usuário");
