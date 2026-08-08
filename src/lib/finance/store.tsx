@@ -385,17 +385,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 data: t.data ?? `${periodoKey(state.ano, mes)}-01`,
                 transacaoId: id,
               })
-              .then(({ data: row, error }) => {
-                if (error || !row) {
+              .then(({ data: res, error }) => {
+                if (error || !res?.lancamento) {
                   toast.error(error?.message ?? "Pagamento registrado no caixa, mas não na Bola de Neve. Confira manualmente.");
                   return;
                 }
-                const lancamento: DividaLancamento = {
-                  id: row.id, dividaId: row.divida_id, tipo: row.tipo as DividaLancamento["tipo"],
-                  valor: Number(row.valor), valorEsperado: row.valor_esperado != null ? Number(row.valor_esperado) : undefined,
-                  dataLancamento: row.data_lancamento, observacao: row.observacao ?? undefined,
-                  transacaoId: row.transacao_id ?? undefined, criadoEm: row.criado_em,
-                };
+                const lancamento = toLancamento(res.lancamento);
+
                 _setState((s) => ({
                   ...s,
                   snowball: s.snowball.map((d) => (d.id === debt.id ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d)),
