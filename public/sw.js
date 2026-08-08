@@ -6,7 +6,7 @@
 // fresco — cachear saldo/lançamento seria um bug de confiança, não só técnico.
 //
 // Para forçar a limpeza de cache em um novo deploy, basta incrementar CACHE_VERSION.
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const SHELL_CACHE = `focofin-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `focofin-assets-${CACHE_VERSION}`;
 const FONT_CACHE = `focofin-fonts-${CACHE_VERSION}`;
@@ -16,8 +16,11 @@ const OFFLINE_URL = "/offline.html";
 // Precache mínimo — só o essencial para o fallback offline nunca falhar,
 // mesmo na primeira visita. Bundles com hash (JS/CSS) são cacheados em
 // runtime (cache-first) conforme o usuário navega.
+const APP_SHELL_URL = "/";
+
 const PRECACHE_URLS = [
   OFFLINE_URL,
+  APP_SHELL_URL,
   "/manifest.webmanifest",
   "/icon-192.png",
   "/icon-512.png",
@@ -56,15 +59,19 @@ function isStaticAsset(url) {
 }
 
 async function networkFirstNavigation(request) {
+  const cache = await caches.open(SHELL_CACHE);
   try {
     const response = await fetch(request);
-    const cache = await caches.open(SHELL_CACHE);
-    cache.put(request, response.clone());
+    if (response.ok) cache.put(request, response.clone());
     return response;
   } catch {
-    const cached = await caches.match(request);
+    // 1) a própria página já visitada; 2) o shell do app (o roteador do
+    // cliente assume a rota); 3) por último, a tela de "sem conexão".
+    const cached = await cache.match(request, { ignoreSearch: true });
     if (cached) return cached;
-    const offline = await caches.match(OFFLINE_URL);
+    const shell = await cache.match(APP_SHELL_URL);
+    if (shell) return shell;
+    const offline = await cache.match(OFFLINE_URL);
     return offline ?? Response.error();
   }
 }
