@@ -1,5 +1,11 @@
 # FocoFinanceiro — Offline real + o que falta para o uso diário
 
+## Antes de tudo: um erro de build ativo
+
+O diálogo de pagamento de dívida (`DebtPaymentDialog.tsx`) chama `addDebtLedger`, que não existe no store — hoje isso quebra o build. Primeiro passo: implementar essa ação no store (grava o movimento no razão `finan_dividas_lancamentos`, atualiza o valor atual da dívida e, se houver categoria, a saída no extrato do mês). Isso também é o que faz o "aumentou/desconto" finalmente funcionar.
+
+
+
 ## Resposta curta
 
 O programa já está funcional para você começar a usar este mês. O buraco real é justamente o que você apontou: hoje ele **não funciona offline de verdade**.
