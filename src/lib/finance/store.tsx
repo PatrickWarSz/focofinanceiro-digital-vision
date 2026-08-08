@@ -25,7 +25,7 @@ import type {
   DividaLancamento,
 } from "./types";
 import { MONTHS, DEFAULT_ESSENCIAIS, DEFAULT_NAO_ESSENCIAIS } from "./types";
-import { periodoKey } from "./monthMap";
+import { periodoKey, numberToMonthKey } from "./monthMap";
 import {
   getMyWorkspaceId,
   ensureCategoriasSeeded,
@@ -41,7 +41,23 @@ import {
   snowballApi,
   dividaLancamentosApi,
   resetAllCloud,
+  type DividaLancamentoRow,
 } from "./api";
+
+/** Converte a linha crua do razão (snake_case do banco) no modelo do app. */
+function toLancamento(row: DividaLancamentoRow): DividaLancamento {
+  return {
+    id: row.id,
+    dividaId: row.divida_id,
+    tipo: row.tipo as DividaLancamento["tipo"],
+    valor: Number(row.valor),
+    valorEsperado: row.valor_esperado != null ? Number(row.valor_esperado) : undefined,
+    dataLancamento: row.data_lancamento,
+    observacao: row.observacao ?? undefined,
+    transacaoId: row.transacao_id ?? undefined,
+    criadoEm: row.criado_em,
+  };
+}
 
 /** Espelha a fórmula usada nas RPCs finan_registrar_lancamento_divida / finan_remover_lancamento_divida. */
 function recomputeSnowballSaldo(
@@ -201,6 +217,18 @@ interface Ctx {
     data?: string;
     observacao?: string;
   }) => Promise<void>;
+  /** Registra pagamento/ajuste no razão da dívida (opcionalmente criando a saída
+   * real no extrato quando `categoriaId` é informado). Retorna true se salvou. */
+  addDebtLedger: (params: {
+    dividaId: string;
+    tipo: "pagamento" | "ajuste_aumento" | "ajuste_reducao";
+    valor: number;
+    data?: string;
+    observacao?: string;
+    valorEsperado?: number;
+    categoriaId?: string;
+    formaPagamento?: string;
+  }) => Promise<boolean>;
   /** Estorna um lançamento (e a transação vinculada, se houver). */
   removerLancamentoDivida: (lancamentoId: string) => Promise<void>;
 
@@ -257,6 +285,49 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if ("notas" in patch) sync(mesApi.setNotas(state.ano, mes, patch.notas ?? ""), "patchMonth.notas");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.ano]);
+
+  const addDebtLedger: Ctx["addDebtLedger"] = useCallback(async ({
+        dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
+      }) => {
+        const { data: res, error } = await dividaLancamentosApi.registrar({
+          dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
+        });
+        if (error || !res?.lancamento) {
+          toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
+          return false;
+        }
+        const lancamento = toLancamento(res.lancamento);
+        _setState((s) => {
+          const next: FinanceState = {
+            ...s,
+            snowball: s.snowball.map((d) =>
+              d.id === dividaId ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d,
+            ),
+          };
+          // Quando o banco criou a saída real no extrato, espelha localmente
+          // pra o mês já refletir o pagamento sem recarregar tudo.
+          if (lancamento.transacaoId && categoriaId) {
+            const mesKey = numberToMonthKey(Number(lancamento.dataLancamento.slice(5, 7)));
+            const md = next.meses[mesKey];
+            if (md) {
+              const nome = s.snowball.find((d) => d.id === dividaId)?.nome ?? "dívida";
+              const tx: Transaction = {
+                id: lancamento.transacaoId,
+                data: lancamento.dataLancamento,
+                tipo: "saida",
+                categoriaId,
+                descricao: `Pagamento — ${nome}`,
+                valor: lancamento.valor,
+                formaPagamento: formaPagamento ?? "Pix",
+                snowballDebtId: dividaId,
+              };
+              next.meses = { ...next.meses, [mesKey]: { ...md, transactions: [tx, ...md.transactions] } };
+            }
+          }
+          return next;
+        });
+        return true;
+      }, []);
 
   const value: Ctx = useMemo(
     () => ({
@@ -635,51 +706,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       // Recalcula o saldo local com a mesma fórmula usada nas RPCs do banco —
       // mantém client e servidor consistentes sem round-trip extra de leitura.
       registrarLancamentoDivida: async (params) => {
-        await ctxRef.current?.addDebtLedger(params);
+        await addDebtLedger(params);
       },
-      addDebtLedger: async ({
-        dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
-      }) => {
-        const { data: res, error } = await dividaLancamentosApi.registrar({
-          dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
-        });
-        if (error || !res?.lancamento) {
-          toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
-          return false;
-        }
-        const lancamento = toLancamento(res.lancamento);
-        _setState((s) => {
-          const next: FinanceState = {
-            ...s,
-            snowball: s.snowball.map((d) =>
-              d.id === dividaId ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d,
-            ),
-          };
-          // Quando o banco criou a saída real no extrato, espelha localmente
-          // pra o mês já refletir o pagamento sem recarregar tudo.
-          if (lancamento.transacaoId && categoriaId) {
-            const mesKey = numberToMonthKey(Number(lancamento.dataLancamento.slice(5, 7)));
-            const md = next.meses[mesKey];
-            if (md) {
-              const nome = s.snowball.find((d) => d.id === dividaId)?.nome ?? "dívida";
-              const tx: Transaction = {
-                id: lancamento.transacaoId,
-                data: lancamento.dataLancamento,
-                tipo: "saida",
-                categoriaId,
-                descricao: `Pagamento — ${nome}`,
-                valor: lancamento.valor,
-                formaPagamento: formaPagamento ?? "Pix",
-                snowballDebtId: dividaId,
-              };
-              next.meses = { ...next.meses, [mesKey]: { ...md, transactions: [tx, ...md.transactions] } };
-            }
-          }
-          return next;
-        });
-        return true;
-      },
-
+      addDebtLedger,
       removerLancamentoDivida: async (lancamentoId) => {
         const debt = state.snowball.find((d) => d.lancamentos.some((l) => l.id === lancamentoId));
         if (!debt) return;
