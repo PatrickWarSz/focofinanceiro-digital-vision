@@ -29,6 +29,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { formatBRL } from "@/lib/finance/format";
+import { CaixaAtualCard } from "@/components/finance/CaixaAtualCard";
 import {
   Plus,
   Trash2,
@@ -1177,6 +1178,16 @@ function MonthPage() {
         saldoEstimado={s.saldoEstimado}
         saldoReal={s.saldoReal}
       />
+
+      {/* Caixa atual — quanto a pessoa tem de verdade, além do fluxo do mês */}
+      <div className="mt-4">
+        <CaixaAtualCard
+          ano={state.ano}
+          mes={mes}
+          aReceber={Math.max(s.entradaEstimada - s.entradaReal, 0)}
+          aPagar={Math.max(s.saidaEstimadaTotal - s.saidaRealTotal, 0)}
+        />
+      </div>
 
       {/* Health Score do mês */}
       <div className="mt-4">
