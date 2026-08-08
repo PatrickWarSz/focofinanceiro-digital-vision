@@ -1,101 +1,54 @@
+# FocoFinanceiro — Offline real + o que falta para o uso diário
 
-# Automatizar o FocoFinanceiro — menos cadastro, mais controle
+## Resposta curta
 
-Objetivo: cliente abre o app, fala/escreve o que gastou e o app faz o resto. Sem WhatsApp, sem custo extra, sem depender de Gemini (que quebrou).
+O programa já está funcional para você começar a usar este mês. O buraco real é justamente o que você apontou: hoje ele **não funciona offline de verdade**.
 
-## 0. Trocar toda a IA para o Lovable AI Gateway (base pra tudo abaixo)
+O que existe hoje: um service worker que cacheia a "casca" do app e mostra uma página "Você está offline". Ou seja, sem internet a tela abre, mas **sem seus dados e sem poder lançar gasto** — porque todos os dados vêm direto do banco na nuvem e toda gravação é enviada na hora, sem fila.
 
-- Provisionar `LOVABLE_API_KEY` no projeto (tool `ai_gateway--create`).
-- Reescrever `src/lib/ai-gateway.server.ts` usando `@ai-sdk/openai-compatible` apontando para `https://ai.gateway.lovable.dev/v1`, header `Lovable-API-Key`.
-- Modelo padrão: `openai/gpt-5.5` (multimodal — serve texto, imagem e áudio quando precisar).
-- Adaptar `src/lib/ai.functions.ts` (Insights) e `src/lib/coach.functions.ts` (Coach) pro novo provider — mesma interface, sem quebrar UI existente.
-- Aposentar `GEMINI_API_KEY` (deixar fallback opcional, mas rota principal via Lovable AI).
+## O que vamos construir (offline-first)
 
-Resultado: IA volta a funcionar hoje, sem chave do usuário.
+### 1. Abrir sempre, mesmo sem internet
+Guardar uma cópia local do seu mês/ano (categorias, lançamentos, metas, dívidas, caixa) no aparelho. Ao abrir o app:
+- mostra imediatamente a cópia local (abre em milissegundos, com ou sem sinal);
+- se houver internet, atualiza em segundo plano com o que está na nuvem.
 
-## 1. Lançamento por voz e texto dentro do PWA (feature principal)
+### 2. Lançar gasto sem sinal
+Toda gravação (novo lançamento, estimado, pagamento de dívida, aporte em meta, caixa atual) passa a entrar numa **fila de saída** local. Sem internet, ela fica guardada e o número na tela já atualiza. Quando a internet volta, a fila é enviada sozinha, na ordem, e o app recarrega do servidor.
 
-Botão flutuante novo "🎤 Falar gasto" no rodapé mobile e no header desktop, ao lado do "Novo lançamento".
+### 3. Você sempre sabe em que estado está
+- Faixa discreta "Offline — X lançamentos aguardando envio" quando não há sinal.
+- Aviso rápido "Tudo sincronizado" quando a fila esvazia.
+- Botão "Sincronizar agora" em Configurações, e alerta se algum item falhar (com opção de tentar de novo).
 
-**Fluxo:**
-1. Usuário aperta e fala: *"gastei 45 reais no ifood ontem no crédito do Nubank"* — ou digita a mesma frase num campo livre.
-2. Áudio é gravado no browser (`MediaRecorder` → WAV/webm) e enviado pra server function `parseTransactionFromSpeech`.
-3. Server function:
-   - Se veio áudio: transcreve via `openai/gpt-4o-transcribe` (endpoint `/v1/audio/transcriptions` do Lovable AI).
-   - Manda o texto pro `openai/gpt-5.5` com contexto (categorias do usuário, cartões, metas, dívidas, formas de pagamento, mês atual) e schema estruturado (`Output.object` com `structuredOutputs: true`) pedindo: `{ tipo, valor, data, categoriaId, descricao, formaPagamento, cardId?, goalId?, snowballDebtId?, confianca }`.
-4. Volta pro cliente um **sheet de confirmação pré-preenchido** (reusa `TransactionSheet`): usuário só confere e salva. Nada é lançado sem confirmar.
-5. Botão "salvar todos" pra quando falar múltiplas coisas de uma vez (ex: *"almoço 30 e uber 22"* → 2 transações).
+### 4. Sessão que não expira no meio do mato
+Manter a sessão válida offline para o app não te jogar na tela de login sem internet.
 
-**Arquivos:**
-- `src/lib/ai-parse.functions.ts` — server function nova (transcrição + parsing estruturado).
-- `src/components/finance/VoiceCapture.tsx` — botão + gravador + modal de confirmação.
-- Integrar no `AppShell` (mobile bottom nav + desktop header) e no topo do `mes.$mes.tsx`.
+### 5. Cache correto dos arquivos do app
+Ajustar o service worker para pré-cachear os arquivos do build (não só a página de offline), de forma que qualquer tela abra sem rede.
 
-## 2. Regras automáticas de categorização
+## O que mais acho que falta (podemos fazer agora ou depois)
 
-**Cadastro:** aba nova em `/configuracoes` — "Regras". Usuário cria: `se descrição contém "IFOOD" → categoria Delivery, forma Crédito`. Suporta `contém`, `começa com`, `igual a`.
+Prioridade alta para o uso real deste mês:
+- **Lançamento em 2 toques**: atalho na tela inicial do celular e botão flutuante que já abre valor + categoria mais usada.
+- **Recorrências automáticas**: contas fixas entrando sozinhas todo mês, sem você cadastrar de novo.
+- **Fechamento do mês**: um passo simples que copia estimados/recorrências para o mês seguinte.
+- **Exportar CSV/planilha** dos lançamentos (backup e confiança).
 
-**Aprendizado:** toda vez que salvar transação manual, o app olha o histórico dos últimos 60 dias — se a mesma palavra-chave apareceu 3+ vezes sempre com a mesma categoria, sugere criar regra automática (toast: "Criar regra: IFOOD sempre em Delivery? [Sim / Não]").
+Prioridade média:
+- Notificação de conta a vencer (no celular).
+- Anexo de comprovante (foto) no lançamento.
+- Resumo semanal do coach IA.
 
-**Aplicação:** quando cria transação (manual, por voz, ou por regra), passa por `applyRules(transaction)` antes de salvar — auto-preenche categoria/forma se bater alguma regra.
+## Detalhes técnicos
 
-**Arquivos:**
-- `src/lib/finance/types.ts` — adicionar tipo `CategoryRule`.
-- `src/lib/finance/store.tsx` — actions `addRule/removeRule/applyRules`, persistência.
-- `src/lib/finance/rule-learner.ts` — detector de padrões (puro, testável).
-- `src/routes/configuracoes.tsx` — nova seção "Regras automáticas".
+- Camada local com IndexedDB (via `idb-keyval`) guardando o snapshot de `FinanceState` por ano; `store.tsx` hidrata desse snapshot antes de chamar `loadFinanceState`.
+- Substituir o `sync()` fire-and-forget por um **outbox**: cada mutação vira `{id, tipo, payload, tentativas}` persistido; um worker de sincronização drena a fila com retry exponencial em `online` e ao abrir o app. Estado local permanece a fonte da UI (optimistic).
+- Erros de rede não derrubam mais o estado; só erros de negócio (validação/RLS) marcam o item como falho e são exibidos.
+- `public/sw.js`: precache dos assets do build (lista gerada no build) + navegação `NetworkFirst` com fallback para o shell cacheado em vez de `offline.html` quando houver snapshot.
+- Sessão Supabase com `persistSession` no armazenamento local do app; `AuthGuard` não redireciona para login quando `navigator.onLine === false` e existe sessão em cache.
+- Funções de IA continuam exigindo internet — offline elas ficam desabilitadas com aviso claro.
 
-## 3. Sugestão automática de estimados do próximo mês
+## Escopo desta entrega
 
-Quando o usuário abre um mês vazio, aparece card: *"Baseado nos últimos 3 meses você gastou em média R$ X em Alimentação, R$ Y em Transporte… [Aplicar como estimado do mês]"*.
-
-Cálculo puro em `src/lib/finance/calculations.ts` (`sugerirEstimados(state, mes)`): média dos últimos 3 meses reais por categoria, arredondado. Um clique preenche todos os `EstimateRow` do mês.
-
-## 4. Recorrências inteligentes
-
-Detector roda quando a tela `/mes/$mes` carrega: identifica transações que repetem 2+ meses seguidos no mesmo valor (±10%) e mesma descrição — ex: "Netflix 39,90". Mostra toast/banner: *"Detectamos Netflix R$ 39,90 nos últimos 3 meses. Criar recorrência? [Sim / Ignorar]"*.
-
-Ao aceitar, cria `Recurrence` já configurada com dia do mês, valor, categoria, forma. Um "ignorar" persiste para não pedir de novo.
-
-**Arquivos:**
-- `src/lib/finance/recurrence-detector.ts` — puro.
-- `src/components/finance/SmartSuggestions.tsx` — banner de sugestões (recorrências + estimados + regras).
-
-## 5. Alertas inteligentes
-
-Painel novo no topo do dashboard `/` e do `/mes/$mes` — só aparece quando tem alerta ativo. Calculados em `src/lib/finance/alerts.ts` (puro, sem IA):
-
-- 🔴 **Estouro de categoria:** gasto real > 100% do estimado.
-- 🟠 **Perto do limite:** gasto > 80% do estimado.
-- 🟡 **Fatura fechando:** hoje faltam ≤3 dias pra fechar fatura de algum cartão (baseado em `diaDoFechamento` — campo novo em `Card`).
-- 🟡 **Meta atrasada:** ritmo atual não atinge meta no prazo.
-- 🟠 **Reserva abaixo do ideal:** cobertura < meta configurada.
-- 🔵 **Sobra do mês:** saldo real positivo → sugere alocar em reserva/meta/dívida.
-
-Cada alerta tem CTA direto (ex: "Ver categoria", "Aportar na reserva").
-
-**Push (PWA):** aproveita o service worker já instalado — quando um alerta 🔴 é gerado ao salvar transação, dispara `Notification` local (sem servidor). Usuário aceita permissão na primeira vez.
-
-## 6. Polimento
-
-- Onboarding: adicionar passo 4 "Experimente falar seu primeiro gasto" pra ensinar a feature nova.
-- Empty states: quando não tem transações, o CTA principal vira "🎤 Falar gasto" em vez de "Novo lançamento".
-- `AiInsights` e `Coach` continuam funcionando (só trocam de provider).
-
-## Fora desta rodada
-
-- WhatsApp bot (você pediu pra ignorar).
-- Import de CSV/OFX bancário.
-- Fecho do mês (wizard) — deixa pra próxima quando as automações acima estiverem validadas.
-- PDF mensal, compartilhar meta pública.
-
-## Notas técnicas
-
-- Toda IA passa por server functions (`.functions.ts`), nunca cliente.
-- `LOVABLE_API_KEY` fica só no servidor.
-- Parsing usa `Output.object` com `structuredOutputs: true` no provider (schema pequeno e flat: sem `.min/.max`, sem enum grande — limites vão no prompt).
-- Áudio: gravar em WAV via Web Audio API (evita bug do Safari com mp4/webm), upload como multipart pro `/v1/audio/transcriptions`.
-- Tudo persistido no Supabase quando logado, localStorage como fallback.
-- Nenhuma quebra nos dados existentes.
-
-Confirma que posso ir? Se quiser tirar/priorizar algo diferente, me diz.
+Itens 1 a 5 (offline-first completo). Os extras da segunda seção ficam para a sequência, conforme você priorizar.
