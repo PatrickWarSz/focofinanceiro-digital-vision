@@ -634,27 +634,52 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       },
       // Recalcula o saldo local com a mesma fórmula usada nas RPCs do banco —
       // mantém client e servidor consistentes sem round-trip extra de leitura.
-      registrarLancamentoDivida: async ({ dividaId, tipo, valor, data, observacao }) => {
-        const { data: row, error } = await dividaLancamentosApi.registrar({ dividaId, tipo, valor, data, observacao });
-        if (error || !row) {
-          toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
-          return;
-        }
-        const lancamento: DividaLancamento = {
-          id: row.id, dividaId: row.divida_id, tipo: row.tipo as DividaLancamento["tipo"],
-          valor: Number(row.valor), valorEsperado: row.valor_esperado != null ? Number(row.valor_esperado) : undefined,
-          dataLancamento: row.data_lancamento, observacao: row.observacao ?? undefined,
-          transacaoId: row.transacao_id ?? undefined, criadoEm: row.criado_em,
-        };
-        _setState((s) => ({
-          ...s,
-          snowball: s.snowball.map((d) => (d.id === dividaId ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d)),
-        }));
-        toast.success(
-          tipo === "pagamento" ? "Pagamento registrado ❄️" :
-          tipo === "ajuste_aumento" ? "Aumento da dívida registrado." : "Redução da dívida registrada.",
-        );
+      registrarLancamentoDivida: async (params) => {
+        await ctxRef.current?.addDebtLedger(params);
       },
+      addDebtLedger: async ({
+        dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
+      }) => {
+        const { data: res, error } = await dividaLancamentosApi.registrar({
+          dividaId, tipo, valor, data, observacao, valorEsperado, categoriaId, formaPagamento,
+        });
+        if (error || !res?.lancamento) {
+          toast.error(error?.message ?? "Não foi possível registrar o lançamento.");
+          return false;
+        }
+        const lancamento = toLancamento(res.lancamento);
+        _setState((s) => {
+          const next: FinanceState = {
+            ...s,
+            snowball: s.snowball.map((d) =>
+              d.id === dividaId ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) } : d,
+            ),
+          };
+          // Quando o banco criou a saída real no extrato, espelha localmente
+          // pra o mês já refletir o pagamento sem recarregar tudo.
+          if (lancamento.transacaoId && categoriaId) {
+            const mesKey = numberToMonthKey(Number(lancamento.dataLancamento.slice(5, 7)));
+            const md = next.meses[mesKey];
+            if (md) {
+              const nome = s.snowball.find((d) => d.id === dividaId)?.nome ?? "dívida";
+              const tx: Transaction = {
+                id: lancamento.transacaoId,
+                data: lancamento.dataLancamento,
+                tipo: "saida",
+                categoriaId,
+                descricao: `Pagamento — ${nome}`,
+                valor: lancamento.valor,
+                formaPagamento: formaPagamento ?? "Pix",
+                snowballDebtId: dividaId,
+              };
+              next.meses = { ...next.meses, [mesKey]: { ...md, transactions: [tx, ...md.transactions] } };
+            }
+          }
+          return next;
+        });
+        return true;
+      },
+
       removerLancamentoDivida: async (lancamentoId) => {
         const debt = state.snowball.find((d) => d.lancamentos.some((l) => l.id === lancamentoId));
         if (!debt) return;
