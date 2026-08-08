@@ -30,19 +30,29 @@ import {
   getMyWorkspaceId,
   ensureCategoriasSeeded,
   loadFinanceState,
-  categoriasApi,
-  cartoesApi,
-  mesApi,
-  transacoesApi,
-  dividasApi,
-  contribuicoesApi,
-  recorrenciasApi,
-  metasApi,
-  snowballApi,
   dividaLancamentosApi,
   resetAllCloud,
   type DividaLancamentoRow,
 } from "./api";
+// As gravações passam pela fila offline: mesma assinatura das funções da API,
+// mas o que volta é uma operação serializável que o outbox envia quando dá.
+import {
+  qCategorias as categoriasApi,
+  qCartoes as cartoesApi,
+  qMes as mesApi,
+  qTransacoes as transacoesApi,
+  qDividas as dividasApi,
+  qContribuicoes as contribuicoesApi,
+  qRecorrencias as recorrenciasApi,
+  qMetas as metasApi,
+  qSnowball as snowballApi,
+  enqueueOp,
+  isQueuedOp,
+  startOutbox,
+  hasPendingOps,
+  drainOutbox,
+} from "@/lib/offline/outbox";
+import { loadSnapshot, saveSnapshot } from "@/lib/offline/snapshot";
 
 /** Converte a linha crua do razão (snake_case do banco) no modelo do app. */
 function toLancamento(row: DividaLancamentoRow): DividaLancamento {
@@ -135,8 +145,13 @@ async function seedDefaultCategoriasIfNeeded(
 
 
 /** Roda uma escrita no Supabase em background; nunca deixa a UI travada ou quebrada. */
-function sync(promise: PromiseLike<{ error: unknown } | unknown>, label: string) {
-  Promise.resolve(promise)
+function sync(promise: PromiseLike<{ error: unknown } | unknown> | unknown, label: string) {
+  // Operação da fila offline: guarda no aparelho e envia quando houver rede.
+  if (isQueuedOp(promise)) {
+    enqueueOp(promise, label);
+    return;
+  }
+  Promise.resolve(promise as PromiseLike<unknown>)
     .then((res) => {
       const err = (res as { error?: unknown })?.error;
       if (err) {
