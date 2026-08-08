@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { UserMenu } from "@/components/layout/UserMenu";
+import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 
 function NavLink({
   to,
@@ -76,6 +77,7 @@ function MobileTopBar({ dark, toggle }: { dark: boolean; toggle: () => void }) {
         <div className="text-sm font-semibold tracking-tight">FocoFinanceiro</div>
       </Link>
       <div className="flex items-center gap-1">
+        <SyncStatusBadge className="mr-1" />
         <button
           onClick={toggle}
           aria-label="Alternar tema"
@@ -227,6 +229,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-1.5 border-b border-border bg-background/80 px-6 backdrop-blur md:flex">
+            <SyncStatusBadge className="mr-auto" />
             <button
               onClick={toggle}
               aria-label="Alternar tema"
