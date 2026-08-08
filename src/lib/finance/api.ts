@@ -396,6 +396,23 @@ export const snowballApi = {
 // ============================================================================
 // Lançamentos da dívida (pagamentos e ajustes) — livro-razão via RPC atômica
 // ============================================================================
+export interface DividaLancamentoRow {
+  id: string;
+  divida_id: string;
+  tipo: string;
+  valor: number | string;
+  valor_esperado: number | string | null;
+  data_lancamento: string;
+  observacao: string | null;
+  transacao_id: string | null;
+  criado_em: string;
+}
+
+export interface RegistrarLancamentoResult {
+  lancamento: DividaLancamentoRow;
+  valor_atual: number | string;
+}
+
 export const dividaLancamentosApi = {
   registrar: (params: {
     dividaId: string;
@@ -403,8 +420,11 @@ export const dividaLancamentosApi = {
     valor: number;
     data?: string; // ISO yyyy-mm-dd; default = hoje no banco
     observacao?: string;
-    criarTransacao?: boolean; // default true — só vale pra tipo "pagamento"
+    valorEsperado?: number;
+    /** Categoria da saída real no extrato. Sem categoria, o banco não cria transação. */
+    categoriaId?: string;
     formaPagamento?: string;
+    descricao?: string;
     /** Se a transação já foi criada por fora (ex.: TransactionSheet), só vincula — não duplica. */
     transacaoId?: string;
   }) =>
@@ -414,16 +434,25 @@ export const dividaLancamentosApi = {
       p_valor: params.valor,
       p_data: params.data ?? undefined,
       p_observacao: params.observacao ?? undefined,
-      p_criar_transacao: params.criarTransacao ?? true,
-      p_forma_pagamento: params.formaPagamento ?? "Outro",
+      p_valor_esperado: params.valorEsperado ?? undefined,
       p_transacao_id: params.transacaoId ?? undefined,
-    }),
+      p_categoria_id: params.categoriaId ?? undefined,
+      p_forma_pagamento: params.formaPagamento ?? "Pix",
+      p_descricao: params.descricao ?? undefined,
+    }) as unknown as PromiseLike<{
+      data: RegistrarLancamentoResult | null;
+      error: { message: string } | null;
+    }>,
   remover: (lancamentoId: string) =>
     supabase.rpc("finan_remover_lancamento_divida", { p_lancamento_id: lancamentoId }),
   /** Chamado quando uma transação vinculada a uma dívida é apagada pelo fluxo genérico. */
   reverterPorTransacao: (transacaoId: string) =>
-    supabase.rpc("finan_reverter_pagamento_divida_por_transacao", { p_transacao_id: transacaoId }),
+    supabase.rpc("finan_remover_lancamento_divida", {
+      p_transacao_id: transacaoId,
+      p_apagar_transacao: false,
+    }),
 };
+
 
 // ============================================================================
 // Reset total (perigoso — usado só em Configurações, com confirmação na UI)
