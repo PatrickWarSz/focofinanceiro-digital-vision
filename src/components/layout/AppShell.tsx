@@ -184,10 +184,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <GroupLabel>Planejamento</GroupLabel>
             <NavLink to="/metas" icon={Target}>Metas</NavLink>
-            <NavLink to="/recorrencias" icon={Repeat}>Recorrências</NavLink>
             <NavLink to="/dividas" icon={Snowflake}>Bola de Neve</NavLink>
-            <NavLink to="/reserva" icon={ShieldCheck}>Reserva de emergência</NavLink>
-            <NavLink to="/independencia" icon={Rocket}>Independência financeira</NavLink>
+
 
 
             <GroupLabel>Sistema</GroupLabel>
