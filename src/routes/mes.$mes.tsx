@@ -41,7 +41,6 @@ import {
   Pencil,
   Sparkles,
   Target,
-  Repeat,
   Snowflake,
   ExternalLink,
   Mic,
@@ -967,7 +966,7 @@ function OnboardingCard() {
 
 function MonthPage() {
   const { mes } = Route.useParams() as { mes: MonthKey };
-  const { state, copyPlanFromPreviousMonth, applyRecurrences } = useFinance();
+  const { state } = useFinance();
   const s = monthSummary(state, mes);
   const md = state.meses[mes];
   const label = MONTHS.find((m) => m.key === mes)?.label ?? mes;
