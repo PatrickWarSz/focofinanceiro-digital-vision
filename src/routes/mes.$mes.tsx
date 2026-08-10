@@ -240,16 +240,34 @@ function GastosBlock({
   const md = state.meses[mes];
   const s = monthSummary(state, mes);
   const catGroup = grupo === "essenciais" ? "essencial" : "nao_essencial";
-  const cats = state.categorias.filter((c) => c.grupo === catGroup);
+  const catsTodas = state.categorias.filter((c) => c.grupo === catGroup);
   const totalEst = grupo === "essenciais" ? s.essencialEstimado : s.naoEssEstimado;
-  const totalReal = cats.reduce((a, c) => a + s.realPorCategoria(c.id), 0);
+  // Total soma TODAS as categorias do grupo, mesmo as ocultas — só a lista
+  // exibida é filtrada, os números nunca escondem gasto real.
+  const totalReal = catsTodas.reduce((a, c) => a + s.realPorCategoria(c.id), 0);
+
+  // Despoluição: só aparece quem tem estimado>0, gasto real neste mês, ou foi
+  // revelada manualmente nesta sessão. Uma categoria some se você não usa —
+  // volta sozinha quando a IA ou o "Copiar plano" define um estimado pra ela.
+  const [reveladas, setReveladas] = useState<Set<string>>(new Set());
+  const ativa = (c: (typeof catsTodas)[number]) => {
+    const est = md[grupo].find((r) => r.categoriaId === c.id)?.estimado ?? 0;
+    return est > 0 || s.realPorCategoria(c.id) !== 0 || reveladas.has(c.id);
+  };
+  const cats = catsTodas.filter(ativa);
+  const ocultas = catsTodas.filter((c) => !ativa(c));
 
   return (
     <Section title={title} description={description}>
-      {cats.length === 0 ? (
+      {cats.length === 0 && ocultas.length === 0 ? (
         <EmptyMsg>Cadastre categorias em <CfgLink />.</EmptyMsg>
       ) : (
         <>
+          {cats.length === 0 && (
+            <p className="mb-3 text-sm text-muted-foreground">
+              Nenhuma categoria com gasto planejado ainda. Adicione uma abaixo.
+            </p>
+          )}
           {/* Mobile: lista em cards (sem overflow horizontal) */}
           <div className="grid gap-2 md:hidden">
             {cats.map((c) => {
@@ -269,58 +287,82 @@ function GastosBlock({
                 </div>
               );
             })}
-            <div className="mt-1 flex items-center justify-between border-t-2 border-border px-1 pt-3">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</span>
-              <div className="flex items-center gap-3">
-                <MoneyText value={totalEst} tone="strong" />
-                <MoneyText value={totalReal} tone="strong" />
-                <MoneyText value={totalEst - totalReal} tone={totalEst - totalReal >= 0 ? "good" : "bad"} />
+            {cats.length > 0 && (
+              <div className="mt-1 flex items-center justify-between border-t-2 border-border px-1 pt-3">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</span>
+                <div className="flex items-center gap-3">
+                  <MoneyText value={totalEst} tone="strong" />
+                  <MoneyText value={totalReal} tone="strong" />
+                  <MoneyText value={totalEst - totalReal} tone={totalEst - totalReal >= 0 ? "good" : "bad"} />
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Desktop: tabela original */}
-          <div className="hidden md:block">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border">
-                  <HeadCell>Categoria</HeadCell>
-                  <HeadCell align="right">Estimado</HeadCell>
-                  <HeadCell align="right">Real</HeadCell>
-                  <HeadCell align="right">Falta</HeadCell>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {cats.map((c) => {
-                  const est = md[grupo].find((r) => r.categoriaId === c.id)?.estimado ?? 0;
-                  const real = s.realPorCategoria(c.id);
-                  const falta = est - real;
-                  return (
-                    <tr key={c.id}>
-                      <td className="px-2 py-1 text-sm">{c.nome}</td>
-                      <td className="px-1 py-1">
-                        <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
-                      </td>
-                      <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
-                      <td className="px-2 py-2 text-right">
-                        <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border">
-                  <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
-                  <td className="px-2 py-2 text-right"><MoneyText value={totalEst} tone="strong" /></td>
-                  <td className="px-2 py-2 text-right"><MoneyText value={totalReal} tone="strong" /></td>
-                  <td className="px-2 py-2 text-right">
-                    <MoneyText value={totalEst - totalReal} tone={totalEst - totalReal >= 0 ? "good" : "bad"} />
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          {cats.length > 0 && (
+            <div className="hidden md:block">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-border">
+                    <HeadCell>Categoria</HeadCell>
+                    <HeadCell align="right">Estimado</HeadCell>
+                    <HeadCell align="right">Real</HeadCell>
+                    <HeadCell align="right">Falta</HeadCell>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {cats.map((c) => {
+                    const est = md[grupo].find((r) => r.categoriaId === c.id)?.estimado ?? 0;
+                    const real = s.realPorCategoria(c.id);
+                    const falta = est - real;
+                    return (
+                      <tr key={c.id}>
+                        <td className="px-2 py-1 text-sm">{c.nome}</td>
+                        <td className="px-1 py-1">
+                          <NumberCell value={est} onChange={(n) => setEstimado(mes, grupo, c.id, n)} highlight />
+                        </td>
+                        <td className="px-2 py-2 text-right"><MoneyText value={real} tone="muted" /></td>
+                        <td className="px-2 py-2 text-right">
+                          <MoneyText value={falta} tone={falta >= 0 ? "good" : "bad"} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-border">
+                    <td className="px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Total</td>
+                    <td className="px-2 py-2 text-right"><MoneyText value={totalEst} tone="strong" /></td>
+                    <td className="px-2 py-2 text-right"><MoneyText value={totalReal} tone="strong" /></td>
+                    <td className="px-2 py-2 text-right">
+                      <MoneyText value={totalEst - totalReal} tone={totalEst - totalReal >= 0 ? "good" : "bad"} />
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          )}
+
+          {ocultas.length > 0 && (
+            <div className="mt-3">
+              <Select
+                value=""
+                onValueChange={(id) => setReveladas((prev) => new Set(prev).add(id))}
+              >
+                <SelectTrigger className="h-8 w-full max-w-[220px] text-xs text-muted-foreground sm:w-auto">
+                  <SelectValue placeholder="+ Adicionar categoria" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ocultas.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </>
       )}
     </Section>
