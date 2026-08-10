@@ -254,6 +254,25 @@ export const cartoesApi = {
     supabase
       .from("finan_cartao_fatura_inicial")
       .upsert({ card_id: cardId, ano, mes: monthKeyToNumber(mes), valor }, { onConflict: "card_id,ano,mes" }),
+  // Busca a fatura inicial de TODOS os cartões pra um ano específico — usado
+  // quando o ano escolhido no cadastro é diferente do ano carregado em
+  // memória (ex.: cadastrando fatura de 2027 enquanto o app roda em 2026).
+  getFaturaInicialPorAno: async (ano: number): Promise<Record<string, Partial<Record<MonthKey, number>>>> => {
+    const { data, error } = await supabase
+      .from("finan_cartao_fatura_inicial")
+      .select("*")
+      .eq("ano", ano);
+    if (error) {
+      console.error("[finance/api] getFaturaInicialPorAno", error);
+      return {};
+    }
+    const byCard: Record<string, Partial<Record<MonthKey, number>>> = {};
+    for (const row of data ?? []) {
+      byCard[row.card_id] ??= {};
+      byCard[row.card_id][numberToMonthKey(row.mes)] = Number(row.valor);
+    }
+    return byCard;
+  },
 };
 
 // ============================================================================
@@ -279,6 +298,33 @@ export const mesApi = {
       { ano, mes: monthKeyToNumber(mes), notas },
       { onConflict: "workspace_id,ano,mes" },
     ),
+};
+
+// ============================================================================
+// Caixa atual (dinheiro real em conta, por ano/mês)
+// ============================================================================
+export const caixaApi = {
+  get: async (ano: number, mes: MonthKey): Promise<{ valor: number; atualizadoEm: string } | null> => {
+    const { data, error } = await supabase
+      .from("finan_caixa_atual")
+      .select("valor, atualizado_em")
+      .eq("ano", ano)
+      .eq("mes", monthKeyToNumber(mes))
+      .maybeSingle();
+    if (error) {
+      console.error("[finance/api] caixaApi.get", error);
+      return null;
+    }
+    if (!data) return null;
+    return { valor: Number(data.valor), atualizadoEm: data.atualizado_em };
+  },
+  set: (ano: number, mes: MonthKey, valor: number) =>
+    supabase.from("finan_caixa_atual").upsert(
+      { ano, mes: monthKeyToNumber(mes), valor, atualizado_em: new Date().toISOString() },
+      { onConflict: "workspace_id,ano,mes" },
+    ),
+  remove: (ano: number, mes: MonthKey) =>
+    supabase.from("finan_caixa_atual").delete().eq("ano", ano).eq("mes", monthKeyToNumber(mes)),
 };
 
 // ============================================================================

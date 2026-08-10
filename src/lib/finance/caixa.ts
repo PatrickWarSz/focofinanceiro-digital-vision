@@ -1,48 +1,53 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MonthKey } from "./types";
+import { caixaApi } from "./api";
 
 /**
  * "Caixa atual" = quanto de dinheiro a pessoa realmente tem em conta hoje.
  * O saldo do mês (entradas - saídas) é uma leitura do fluxo; o caixa é uma
- * leitura do estoque. Guardado localmente por ano/mês.
+ * leitura do estoque. Guardado no Supabase (tabela finan_caixa_atual),
+ * isolado por workspace via RLS — sincroniza entre aparelhos.
  */
-const key = (ano: number, mes: MonthKey) => `finan_caixa_${ano}_${mes}`;
-
 export function useCaixaAtual(ano: number, mes: MonthKey) {
   const [valor, setValor] = useState<number | null>(null);
   const [atualizadoEm, setAtualizadoEm] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(key(ano, mes));
-      if (!raw) {
-        setValor(null);
-        setAtualizadoEm(null);
-        return;
-      }
-      const parsed = JSON.parse(raw) as { valor: number; atualizadoEm: string };
-      setValor(typeof parsed.valor === "number" ? parsed.valor : null);
-      setAtualizadoEm(parsed.atualizadoEm ?? null);
-    } catch {
-      setValor(null);
-      setAtualizadoEm(null);
-    }
+    let alive = true;
+    setLoading(true);
+    caixaApi
+      .get(ano, mes)
+      .then((res) => {
+        if (!alive) return;
+        setValor(res?.valor ?? null);
+        setAtualizadoEm(res?.atualizadoEm ?? null);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [ano, mes]);
 
   const salvar = useCallback(
     (v: number | null) => {
-      setValor(v);
       const quando = new Date().toISOString();
+      setValor(v);
       setAtualizadoEm(v === null ? null : quando);
-      try {
-        if (v === null) localStorage.removeItem(key(ano, mes));
-        else localStorage.setItem(key(ano, mes), JSON.stringify({ valor: v, atualizadoEm: quando }));
-      } catch {
-        /* storage indisponível */
+      if (v === null) {
+        caixaApi.remove(ano, mes).then(({ error }) => {
+          if (error) console.error("[finance/caixa] remove", error);
+        });
+      } else {
+        caixaApi.set(ano, mes, v).then(({ error }) => {
+          if (error) console.error("[finance/caixa] set", error);
+        });
       }
     },
     [ano, mes],
   );
 
-  return { valor, atualizadoEm, salvar };
+  return { valor, atualizadoEm, salvar, loading };
 }
