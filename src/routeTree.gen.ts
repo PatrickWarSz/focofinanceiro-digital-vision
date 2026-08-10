@@ -9,12 +9,9 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as ReservaRouteImport } from './routes/reserva'
-import { Route as RecorrenciasRouteImport } from './routes/recorrencias'
 import { Route as PlanejadorRouteImport } from './routes/planejador'
 import { Route as MetasRouteImport } from './routes/metas'
 import { Route as MaisRouteImport } from './routes/mais'
-import { Route as IndependenciaRouteImport } from './routes/independencia'
 import { Route as DividasRouteImport } from './routes/dividas'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as CoachRouteImport } from './routes/coach'
@@ -23,16 +20,6 @@ import { Route as AnoRouteImport } from './routes/ano'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
 
-const ReservaRoute = ReservaRouteImport.update({
-  id: '/reserva',
-  path: '/reserva',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RecorrenciasRoute = RecorrenciasRouteImport.update({
-  id: '/recorrencias',
-  path: '/recorrencias',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const PlanejadorRoute = PlanejadorRouteImport.update({
   id: '/planejador',
   path: '/planejador',
@@ -46,11 +33,6 @@ const MetasRoute = MetasRouteImport.update({
 const MaisRoute = MaisRouteImport.update({
   id: '/mais',
   path: '/mais',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const IndependenciaRoute = IndependenciaRouteImport.update({
-  id: '/independencia',
-  path: '/independencia',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DividasRoute = DividasRouteImport.update({
@@ -96,12 +78,9 @@ export interface FileRoutesByFullPath {
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
-  '/independencia': typeof IndependenciaRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/planejador': typeof PlanejadorRoute
-  '/recorrencias': typeof RecorrenciasRoute
-  '/reserva': typeof ReservaRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRoutesByTo {
@@ -111,12 +90,9 @@ export interface FileRoutesByTo {
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
-  '/independencia': typeof IndependenciaRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/planejador': typeof PlanejadorRoute
-  '/recorrencias': typeof RecorrenciasRoute
-  '/reserva': typeof ReservaRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRoutesById {
@@ -127,12 +103,9 @@ export interface FileRoutesById {
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
-  '/independencia': typeof IndependenciaRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/planejador': typeof PlanejadorRoute
-  '/recorrencias': typeof RecorrenciasRoute
-  '/reserva': typeof ReservaRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRouteTypes {
@@ -144,12 +117,9 @@ export interface FileRouteTypes {
     | '/coach'
     | '/configuracoes'
     | '/dividas'
-    | '/independencia'
     | '/mais'
     | '/metas'
     | '/planejador'
-    | '/recorrencias'
-    | '/reserva'
     | '/mes/$mes'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -159,12 +129,9 @@ export interface FileRouteTypes {
     | '/coach'
     | '/configuracoes'
     | '/dividas'
-    | '/independencia'
     | '/mais'
     | '/metas'
     | '/planejador'
-    | '/recorrencias'
-    | '/reserva'
     | '/mes/$mes'
   id:
     | '__root__'
@@ -174,12 +141,9 @@ export interface FileRouteTypes {
     | '/coach'
     | '/configuracoes'
     | '/dividas'
-    | '/independencia'
     | '/mais'
     | '/metas'
     | '/planejador'
-    | '/recorrencias'
-    | '/reserva'
     | '/mes/$mes'
   fileRoutesById: FileRoutesById
 }
@@ -190,31 +154,14 @@ export interface RootRouteChildren {
   CoachRoute: typeof CoachRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   DividasRoute: typeof DividasRoute
-  IndependenciaRoute: typeof IndependenciaRoute
   MaisRoute: typeof MaisRoute
   MetasRoute: typeof MetasRoute
   PlanejadorRoute: typeof PlanejadorRoute
-  RecorrenciasRoute: typeof RecorrenciasRoute
-  ReservaRoute: typeof ReservaRoute
   MesMesRoute: typeof MesMesRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/reserva': {
-      id: '/reserva'
-      path: '/reserva'
-      fullPath: '/reserva'
-      preLoaderRoute: typeof ReservaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/recorrencias': {
-      id: '/recorrencias'
-      path: '/recorrencias'
-      fullPath: '/recorrencias'
-      preLoaderRoute: typeof RecorrenciasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/planejador': {
       id: '/planejador'
       path: '/planejador'
@@ -234,13 +181,6 @@ declare module '@tanstack/react-router' {
       path: '/mais'
       fullPath: '/mais'
       preLoaderRoute: typeof MaisRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/independencia': {
-      id: '/independencia'
-      path: '/independencia'
-      fullPath: '/independencia'
-      preLoaderRoute: typeof IndependenciaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dividas': {
@@ -302,24 +242,11 @@ const rootRouteChildren: RootRouteChildren = {
   CoachRoute: CoachRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   DividasRoute: DividasRoute,
-  IndependenciaRoute: IndependenciaRoute,
   MaisRoute: MaisRoute,
   MetasRoute: MetasRoute,
   PlanejadorRoute: PlanejadorRoute,
-  RecorrenciasRoute: RecorrenciasRoute,
-  ReservaRoute: ReservaRoute,
   MesMesRoute: MesMesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

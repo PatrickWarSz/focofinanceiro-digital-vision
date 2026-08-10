@@ -3,7 +3,6 @@ import {
   CalendarCheck,
   Settings,
   Wallet,
-  Repeat,
   Target,
   Moon,
   Sun,
@@ -11,9 +10,6 @@ import {
   Sparkles,
   Home,
   BarChart3,
-  Calendar,
-  ShieldCheck,
-  Rocket,
   LayoutGrid,
 } from "lucide-react";
 
@@ -136,8 +132,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-surface">
       <MobileTopBar dark={dark} toggle={toggle} />
-      <div className="mx-auto flex max-w-[1400px]">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex">
+      <div className="flex w-full">
+        <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex lg:w-60">
+
           <Link to="/mes/$mes" params={{ mes: mesAtual }} className="flex items-center gap-2.5 px-2 pb-4">
             <div className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               <Wallet className="size-4" />
@@ -184,23 +181,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <GroupLabel>Planejamento</GroupLabel>
             <NavLink to="/metas" icon={Target}>Metas</NavLink>
-            <NavLink to="/recorrencias" icon={Repeat}>Recorrências</NavLink>
             <NavLink to="/dividas" icon={Snowflake}>Bola de Neve</NavLink>
-            <NavLink to="/reserva" icon={ShieldCheck}>Reserva de emergência</NavLink>
-            <NavLink to="/independencia" icon={Rocket}>Independência financeira</NavLink>
+
 
 
             <GroupLabel>Sistema</GroupLabel>
             <NavLink to="/configuracoes" icon={Settings}>Configurações</NavLink>
 
-            <div className="mt-6 rounded-md border border-dashed border-border/70 bg-surface/60 p-3">
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <Calendar className="size-3" /> Navegar mês
-              </div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Use o seletor no topo da tela do mês pra pular entre <strong className="text-foreground">janeiro</strong> e <strong className="text-foreground">dezembro</strong>.
-              </p>
-            </div>
+
+
           </nav>
 
           <div className="mt-4 flex items-center justify-between px-2 pt-4">
@@ -223,7 +212,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
             <UserMenu />
           </header>
-          <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-10">{children}</main>
+          <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-6 pb-24 md:px-8 md:py-7 md:pb-10 2xl:px-12">
+            {children}
+          </main>
+
         </div>
       </div>
       <MobileBottomNav />
