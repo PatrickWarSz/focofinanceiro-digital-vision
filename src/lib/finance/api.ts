@@ -504,10 +504,20 @@ export const dividaLancamentosApi = {
 // Memória de longo prazo do Coach IA
 // ============================================================================
 
-function rowToMemoria(row: any): CoachMemoria {
+interface CoachMemoriaRow {
+  id: string;
+  categoria: string;
+  conteudo: string;
+  peso: number | string;
+  vezes_reforcado: number | string;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+function rowToMemoria(row: CoachMemoriaRow): CoachMemoria {
   return {
     id: row.id,
-    categoria: row.categoria,
+    categoria: row.categoria as CoachMemoria["categoria"],
     conteudo: row.conteudo,
     peso: Number(row.peso),
     vezesReforcado: Number(row.vezes_reforcado),

@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui-extra/Section";
 import { useFinance, monthSummary } from "@/lib/finance/store";
 import { MONTHS, type MonthKey, type CoachMemoria } from "@/lib/finance/types";
 import { coachMemoriaApi } from "@/lib/finance/api";
-import { chatWithCoach, type AjusteOrcamento } from "@/lib/coach.functions";
+import { chatWithCoach, type AjusteOrcamento, type AjusteMeta, type AjusteDivida } from "@/lib/coach.functions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   Brain,
   X,
+  Target,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/finance/format";
@@ -57,6 +58,12 @@ interface Msg {
   ajustes?: AjusteOrcamento[];
   /** true depois que o usuário confirma e os ajustes são gravados. */
   ajustesAplicados?: boolean;
+  /** Metas propostas (criar ou ajustar) pela IA nessa mensagem. */
+  ajustesMetas?: AjusteMeta[];
+  metasAplicadas?: boolean;
+  /** Ajustes de plano de dívida propostos pela IA nessa mensagem. */
+  ajustesDividas?: AjusteDivida[];
+  dividasAplicadas?: boolean;
 }
 
 function loadMessages(): Msg[] {
@@ -102,7 +109,7 @@ const SUGESTOES: { icon: typeof TrendingDown; label: string; prompt: string }[] 
 ];
 
 function CoachPage() {
-  const { state, ensureCategoria, setEstimado } = useFinance();
+  const { state, ensureCategoria, setEstimado, addGoal, updateGoal, updateSnowball } = useFinance();
   const chat = useServerFn(chatWithCoach);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
@@ -291,6 +298,8 @@ function CoachPage() {
         role: "assistant",
         content: res.resposta || "(sem resposta)",
         ajustes: res.ajustesOrcamento?.length ? res.ajustesOrcamento : undefined,
+        ajustesMetas: res.ajustesMetas?.length ? res.ajustesMetas : undefined,
+        ajustesDividas: res.ajustesDividas?.length ? res.ajustesDividas : undefined,
         createdAt: Date.now(),
       };
       setMessages((prev) => [...prev, assistant]);
@@ -333,6 +342,65 @@ function CoachPage() {
     setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, ajustesAplicados: true } : m)));
     toast.success(
       `${ajustes.length} ${ajustes.length === 1 ? "estimativa atualizada" : "estimativas atualizadas"} no orçamento do mês.`,
+    );
+  };
+
+  /** hoje + N meses, no formato YYYY-MM-DD (mesmo formato usado em Goal.prazo). */
+  const prazoEmMeses = (n: number) => {
+    const d = new Date();
+    d.setMonth(d.getMonth() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  /**
+   * Grava as metas propostas: se já existe uma meta com esse nome, ajusta;
+   * senão, cria. Só roda quando o usuário confirma no cartão.
+   */
+  const aplicarAjustesMetas = (msgId: string, ajustes: AjusteMeta[]) => {
+    for (const a of ajustes) {
+      const existente = state.metas.find((m) => m.nome.toLowerCase() === a.nome.toLowerCase());
+      const prazo = a.prazoMeses ? prazoEmMeses(a.prazoMeses) : existente?.prazo;
+      if (existente) {
+        updateGoal(existente.id, {
+          ...(a.alvo !== undefined ? { alvo: a.alvo } : {}),
+          ...(a.contribuicaoMensal !== undefined ? { contribuicaoMensal: a.contribuicaoMensal } : {}),
+          ...(prazo ? { prazo } : {}),
+        });
+      } else {
+        addGoal({
+          nome: a.nome,
+          alvo: a.alvo ?? 0,
+          guardado: 0,
+          prazo,
+          contribuicaoMensal: a.contribuicaoMensal,
+        });
+      }
+    }
+    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, metasAplicadas: true } : m)));
+    toast.success(`${ajustes.length} ${ajustes.length === 1 ? "meta atualizada" : "metas atualizadas"}.`);
+  };
+
+  /**
+   * Ajusta o plano (parcela/prazo) de dívidas que já existem no Bola de Neve.
+   * O Coach nunca cria dívida nova sozinho — só ajusta o plano de pagamento.
+   */
+  const aplicarAjustesDividas = (msgId: string, ajustes: AjusteDivida[]) => {
+    let aplicadas = 0;
+    for (const a of ajustes) {
+      const existente = state.snowball.find((d) => d.nome.toLowerCase() === a.nome.toLowerCase());
+      if (!existente) continue;
+      const patch: { minMensal?: number; prazoMeses?: number } = {};
+      if (a.minMensalSugerido !== undefined) patch.minMensal = a.minMensalSugerido;
+      if (a.prazoMesesSugerido !== undefined) patch.prazoMeses = a.prazoMesesSugerido;
+      if (Object.keys(patch).length === 0) continue;
+      updateSnowball(existente.id, patch);
+      aplicadas++;
+    }
+    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, dividasAplicadas: true } : m)));
+    toast.success(
+      aplicadas > 0
+        ? `Plano atualizado em ${aplicadas} ${aplicadas === 1 ? "dívida" : "dívidas"}.`
+        : "Nenhuma dívida com esse nome foi encontrada pra atualizar.",
     );
   };
 
@@ -392,7 +460,13 @@ function CoachPage() {
               </div>
             ) : (
               messages.map((m) => (
-                <Bubble key={m.id} msg={m} onAplicarAjustes={aplicarAjustes} />
+                <Bubble
+                  key={m.id}
+                  msg={m}
+                  onAplicarAjustes={aplicarAjustes}
+                  onAplicarMetas={aplicarAjustesMetas}
+                  onAplicarDividas={aplicarAjustesDividas}
+                />
               ))
             )}
             {loading && (
@@ -474,8 +548,9 @@ function CoachPage() {
               </div>
               <p className="leading-relaxed">
                 Toda mensagem o Coach recebe um resumo atualizado das suas finanças (mês atual, orçamento,
-                dívidas e metas). Quando fizer sentido, ele propõe ajustar suas estimativas — você revisa
-                em cartões abaixo da resposta e só é gravado no que você clicar "Aplicar".
+                dívidas e metas). Quando fizer sentido, ele propõe ajustar seu orçamento, suas metas ou o
+                plano de uma dívida — você revisa em cartões abaixo da resposta e só é gravado no que você
+                clicar "Aplicar".
               </p>
             </div>
 
@@ -521,9 +596,13 @@ function CoachPage() {
 function Bubble({
   msg,
   onAplicarAjustes,
+  onAplicarMetas,
+  onAplicarDividas,
 }: {
   msg: Msg;
   onAplicarAjustes: (msgId: string, ajustes: AjusteOrcamento[]) => void;
+  onAplicarMetas: (msgId: string, ajustes: AjusteMeta[]) => void;
+  onAplicarDividas: (msgId: string, ajustes: AjusteDivida[]) => void;
 }) {
   const isUser = msg.role === "user";
   return (
@@ -549,6 +628,12 @@ function Bubble({
         </div>
         {msg.ajustes && msg.ajustes.length > 0 && (
           <AjustesCard msg={msg} onAplicar={onAplicarAjustes} />
+        )}
+        {msg.ajustesMetas && msg.ajustesMetas.length > 0 && (
+          <MetasCard msg={msg} onAplicar={onAplicarMetas} />
+        )}
+        {msg.ajustesDividas && msg.ajustesDividas.length > 0 && (
+          <DividasCard msg={msg} onAplicar={onAplicarDividas} />
         )}
       </div>
     </div>
@@ -637,6 +722,183 @@ function AjustesCard({
             onClick={() => onAplicar(msg.id, selecionados)}
           >
             <Wand2 className="size-3.5" />
+            Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Cartão de metas propostas (criar ou ajustar) pelo Coach — revisar e confirmar antes de gravar. */
+function MetasCard({
+  msg,
+  onAplicar,
+}: {
+  msg: Msg;
+  onAplicar: (msgId: string, ajustes: AjusteMeta[]) => void;
+}) {
+  const ajustes = msg.ajustesMetas ?? [];
+  const [ignorados, setIgnorados] = useState<Set<number>>(new Set());
+
+  const toggle = (i: number) =>
+    setIgnorados((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+
+  const selecionados = ajustes.filter((_, i) => !ignorados.has(i));
+
+  return (
+    <div className="w-full rounded-lg border border-primary/30 bg-primary/[0.04] p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
+        <Target className="size-3" /> Metas propostas
+      </div>
+      <ul className="space-y-1.5">
+        {ajustes.map((a, i) => {
+          const off = ignorados.has(i);
+          return (
+            <li key={i} className={cn("flex items-start gap-2 text-sm", off && "opacity-40")}>
+              {!msg.metasAplicadas && (
+                <button
+                  type="button"
+                  onClick={() => toggle(i)}
+                  aria-label={off ? "Incluir meta" : "Remover meta"}
+                  className={cn(
+                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+                    off ? "border-border" : "border-primary bg-primary text-primary-foreground",
+                  )}
+                >
+                  {!off && <Check className="size-3" />}
+                </button>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span className="font-medium">{a.nome}</span>
+                  {a.alvo !== undefined && (
+                    <span className="font-mono text-xs">
+                      meta <strong>{formatBRL(a.alvo)}</strong>
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  {a.contribuicaoMensal !== undefined && (
+                    <span className="rounded-full bg-muted px-1.5 py-0.5">
+                      {formatBRL(a.contribuicaoMensal)}/mês
+                    </span>
+                  )}
+                  {a.prazoMeses !== undefined && (
+                    <span className="rounded-full bg-muted px-1.5 py-0.5">em {a.prazoMeses} meses</span>
+                  )}
+                  {a.motivo && <span className="truncate">{a.motivo}</span>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-2.5 flex justify-end">
+        {msg.metasAplicadas ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-success)]">
+            <CheckCircle2 className="size-3.5" /> Aplicado nas metas
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            disabled={selecionados.length === 0}
+            onClick={() => onAplicar(msg.id, selecionados)}
+          >
+            <Target className="size-3.5" />
+            Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Cartão de ajuste de plano de dívida (bola de neve) proposto pelo Coach. */
+function DividasCard({
+  msg,
+  onAplicar,
+}: {
+  msg: Msg;
+  onAplicar: (msgId: string, ajustes: AjusteDivida[]) => void;
+}) {
+  const ajustes = msg.ajustesDividas ?? [];
+  const [ignorados, setIgnorados] = useState<Set<number>>(new Set());
+
+  const toggle = (i: number) =>
+    setIgnorados((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i);
+      else next.add(i);
+      return next;
+    });
+
+  const selecionados = ajustes.filter((_, i) => !ignorados.has(i));
+
+  return (
+    <div className="w-full rounded-lg border border-primary/30 bg-primary/[0.04] p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
+        <Snowflake className="size-3" /> Plano de dívida proposto
+      </div>
+      <ul className="space-y-1.5">
+        {ajustes.map((a, i) => {
+          const off = ignorados.has(i);
+          return (
+            <li key={i} className={cn("flex items-start gap-2 text-sm", off && "opacity-40")}>
+              {!msg.dividasAplicadas && (
+                <button
+                  type="button"
+                  onClick={() => toggle(i)}
+                  aria-label={off ? "Incluir ajuste" : "Remover ajuste"}
+                  className={cn(
+                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+                    off ? "border-border" : "border-primary bg-primary text-primary-foreground",
+                  )}
+                >
+                  {!off && <Check className="size-3" />}
+                </button>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                  <span className="font-medium">{a.nome}</span>
+                  {a.minMensalSugerido !== undefined && (
+                    <span className="font-mono text-xs">
+                      parcela <strong>{formatBRL(a.minMensalSugerido)}</strong>/mês
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  {a.prazoMesesSugerido !== undefined && (
+                    <span className="rounded-full bg-muted px-1.5 py-0.5">
+                      quita em {a.prazoMesesSugerido} meses
+                    </span>
+                  )}
+                  {a.motivo && <span className="truncate">{a.motivo}</span>}
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-2.5 flex justify-end">
+        {msg.dividasAplicadas ? (
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-success)]">
+            <CheckCircle2 className="size-3.5" /> Plano atualizado
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            disabled={selecionados.length === 0}
+            onClick={() => onAplicar(msg.id, selecionados)}
+          >
+            <Snowflake className="size-3.5" />
             Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
           </Button>
         )}

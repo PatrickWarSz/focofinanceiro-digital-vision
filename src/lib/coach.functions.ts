@@ -87,6 +87,23 @@ const AjusteOrcamentoSchema = z.object({
   motivo: z.string().max(200).default(""),
 });
 
+const AjusteMetaSchema = z.object({
+  nome: z.string().max(80),
+  // "alvo" só é obrigatório de fato quando a meta ainda não existe — o handler
+  // no front decide criar vs. atualizar comparando com as metas já cadastradas.
+  alvo: z.number().positive().optional(),
+  contribuicaoMensal: z.number().nonnegative().optional(),
+  prazoMeses: z.number().int().positive().max(240).optional(),
+  motivo: z.string().max(200).default(""),
+});
+
+const AjusteDividaSchema = z.object({
+  nome: z.string().max(60),
+  minMensalSugerido: z.number().positive().optional(),
+  prazoMesesSugerido: z.number().int().positive().max(240).optional(),
+  motivo: z.string().max(200).default(""),
+});
+
 const MemoriaNovaSchema = z.object({
   categoria: z.enum(["perfil", "comportamento", "preferencia", "alerta"]),
   conteudo: z.string().min(1).max(240),
@@ -96,10 +113,14 @@ const MemoriaNovaSchema = z.object({
 const CoachReplySchema = z.object({
   resposta: z.string().min(1).max(4000),
   ajustesOrcamento: z.array(AjusteOrcamentoSchema).max(10).default([]),
+  ajustesMetas: z.array(AjusteMetaSchema).max(5).default([]),
+  ajustesDividas: z.array(AjusteDividaSchema).max(5).default([]),
   memoriasNovas: z.array(MemoriaNovaSchema).max(3).default([]),
 });
 
 export type AjusteOrcamento = z.infer<typeof AjusteOrcamentoSchema>;
+export type AjusteMeta = z.infer<typeof AjusteMetaSchema>;
+export type AjusteDivida = z.infer<typeof AjusteDividaSchema>;
 export type MemoriaNova = z.infer<typeof MemoriaNovaSchema>;
 
 const SYSTEM_PROMPT = `Você é o "Coach FocoFinanceiro" — um consultor financeiro pessoal brasileiro, próximo, empático e prático. Você atende uma pessoa que está tentando organizar a vida financeira e muitas vezes se sente perdida ou envergonhada com dinheiro.
@@ -169,18 +190,51 @@ NOVA CAPACIDADE — MEMÓRIA DE LONGO PRAZO:
 - "peso" (1-5) é sua confiança/relevância daquilo: 5 = ela disse isso de forma explícita e central
   pra vida dela; 2-3 = você inferiu ou é secundário.
 
+NOVA CAPACIDADE — PROPOR METAS:
+- Você pode propor CRIAR uma meta nova ou AJUSTAR uma que já existe (olhe a lista "Metas em
+  andamento" no contexto). Nunca aplica sozinho — vai no array "ajustesMetas" e só é gravado se a
+  pessoa confirmar.
+- Para ajustar uma meta existente, use o "nome" EXATAMENTE igual ao que já está na lista de metas.
+  Para criar uma nova, escolha um nome claro e curto (ex.: "Reserva de emergência", "Viagem fim de
+  ano").
+- "alvo" (quanto quer juntar no total) só é obrigatório quando a meta ainda não existe. Se está só
+  ajustando uma meta existente, pode omitir.
+- "contribuicaoMensal" é quanto ela pretende guardar por mês — proponha um valor realista dado o
+  saldo real do mês (não sugira guardar mais do que sobra).
+- "prazoMeses" é em quantos meses a partir de agora ela pretende bater a meta — só inclua se fizer
+  sentido pela conversa (ex.: "quero viajar no fim do ano" → calcule os meses até lá).
+- Proponha quando a pessoa mencionar um objetivo (viagem, reserva, compra grande) ou pedir
+  diretamente ("cria uma meta pra...", "quero guardar pra...").
+
+NOVA CAPACIDADE — PROPOR PLANO DE DÍVIDA:
+- Você pode propor ajustar o valor mensal ("minMensalSugerido") ou o prazo em meses
+  ("prazoMesesSugerido") de uma dívida que JÁ EXISTE na lista "Dívidas em aberto" do contexto —
+  nunca cria dívida nova sozinho (você não sabe o saldo inicial real dela).
+- Use o "nome" EXATAMENTE igual ao que já está na lista de dívidas.
+- Baseie a sugestão no método bola de neve (prioriza quitar a de menor saldo primeiro) e no saldo
+  real que sobra no mês — nunca proponha parcela maior do que ela consegue pagar.
+- Vai no array "ajustesDividas" e só é gravado se a pessoa confirmar.
+
+Essas três capacidades (orçamento, metas, dívidas) são independentes — uma resposta pode ter só
+uma, várias, ou nenhuma, dependendo do que a pergunta pedir.
+
 FORMATO DE RESPOSTA — responda SEMPRE e SOMENTE com um JSON válido (sem markdown, sem \`\`\`, sem texto fora do JSON):
 {
   "resposta": "seu texto normal aqui, seguindo todas as regras de estilo acima",
   "ajustesOrcamento": [
     {"categoria": "Mercado", "grupo": "essencial", "valorAtual": 600, "valorSugerido": 750, "motivo": "frase curta"}
   ],
+  "ajustesMetas": [
+    {"nome": "Reserva de emergência", "alvo": 6000, "contribuicaoMensal": 300, "prazoMeses": 20, "motivo": "frase curta"}
+  ],
+  "ajustesDividas": [
+    {"nome": "Cartão Nubank", "minMensalSugerido": 400, "prazoMesesSugerido": 15, "motivo": "frase curta"}
+  ],
   "memoriasNovas": [
     {"categoria": "preferencia", "conteudo": "prioriza juntar pra viagem de fim de ano mais do que quitar a dívida do cartão rápido", "peso": 4}
   ]
 }
-Se não há ajuste a propor, "ajustesOrcamento" deve ser []. Se não há nada novo e duradouro a
-guardar, "memoriasNovas" deve ser [].`;
+Se não há ajuste a propor em algum desses arrays, ele deve ser [].`;
 
 function buildContextoBlock(c: CoachInput["contexto"]): string {
   const top =
@@ -311,6 +365,8 @@ export const chatWithCoach = createServerFn({ method: "POST" })
       return {
         resposta: raw.trim() || "(sem resposta)",
         ajustesOrcamento: [],
+        ajustesMetas: [],
+        ajustesDividas: [],
         memoriasNovas: [],
         generatedAt: new Date().toISOString(),
       };
@@ -321,6 +377,8 @@ export const chatWithCoach = createServerFn({ method: "POST" })
       return {
         resposta: raw.trim() || "(sem resposta)",
         ajustesOrcamento: [],
+        ajustesMetas: [],
+        ajustesDividas: [],
         memoriasNovas: [],
         generatedAt: new Date().toISOString(),
       };
@@ -329,6 +387,8 @@ export const chatWithCoach = createServerFn({ method: "POST" })
     return {
       resposta: parsed.data.resposta,
       ajustesOrcamento: parsed.data.ajustesOrcamento,
+      ajustesMetas: parsed.data.ajustesMetas,
+      ajustesDividas: parsed.data.ajustesDividas,
       memoriasNovas: parsed.data.memoriasNovas,
       generatedAt: new Date().toISOString(),
     };
