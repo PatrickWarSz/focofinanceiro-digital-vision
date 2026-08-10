@@ -133,8 +133,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-surface">
       <MobileTopBar dark={dark} toggle={toggle} />
-      <div className="mx-auto flex max-w-[1400px]">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex">
+      <div className="flex w-full">
+        <aside className="sticky top-0 hidden h-screen w-56 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3 py-5 md:flex lg:w-60">
+
           <Link to="/mes/$mes" params={{ mes: mesAtual }} className="flex items-center gap-2.5 px-2 pb-4">
             <div className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               <Wallet className="size-4" />
