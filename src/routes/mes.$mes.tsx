@@ -1060,28 +1060,8 @@ function MonthPage() {
                 Voltar pro mês atual
               </Link>
             )}
-            <button
-              onClick={() => {
-                if (copyPlanFromPreviousMonth(mes)) toast.success("Plano copiado do mês anterior");
-                else toast.error("Sem mês anterior pra copiar");
-              }}
-              className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
-              title="Copia entradas e gastos estimados do mês anterior"
-            >
-              <Sparkles className="size-3.5" /> Copiar plano
-            </button>
-            <button
-              onClick={() => {
-                const n = applyRecurrences(mes);
-                if (n > 0) toast.success(`${n} ${n === 1 ? "recorrência aplicada" : "recorrências aplicadas"}`);
-                else toast.info("Nada pra aplicar neste mês");
-              }}
-              className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2.5 py-2 text-xs font-medium hover:bg-accent"
-              title="Cria as transações das recorrências ativas"
-            >
-              <Repeat className="size-3.5" /> Recorrências
-            </button>
             <Button
+
               onClick={() => setVoiceOpen(true)}
               variant="outline"
               className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
