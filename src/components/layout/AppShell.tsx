@@ -189,14 +189,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <GroupLabel>Sistema</GroupLabel>
             <NavLink to="/configuracoes" icon={Settings}>Configurações</NavLink>
 
-            <div className="mt-6 rounded-md border border-dashed border-border/70 bg-surface/60 p-3">
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <Calendar className="size-3" /> Navegar mês
-              </div>
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                Use o seletor no topo da tela do mês pra pular entre <strong className="text-foreground">janeiro</strong> e <strong className="text-foreground">dezembro</strong>.
-              </p>
-            </div>
+
+
           </nav>
 
           <div className="mt-4 flex items-center justify-between px-2 pt-4">
