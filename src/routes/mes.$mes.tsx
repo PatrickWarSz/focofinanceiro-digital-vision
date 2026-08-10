@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/collapsible";
 import { formatBRL } from "@/lib/finance/format";
 import { CaixaAtualCard } from "@/components/finance/CaixaAtualCard";
+import { useCaixaAtual } from "@/lib/finance/caixa";
 import {
   Plus,
   Trash2,
@@ -1031,6 +1032,8 @@ function MonthPage() {
   const status: "atual" | "passado" | "futuro" =
     isMesAtual ? "atual" : idx < idxAtual ? "passado" : "futuro";
 
+  const caixa = useCaixaAtual(state.ano, mes);
+
   return (
     <AppShell>
       {/* Cabeçalho do mês — foco em qual mês está aberto */}
@@ -1149,6 +1152,7 @@ function MonthPage() {
         saidaReal={s.saidaRealTotal}
         saldoEstimado={s.saldoEstimado}
         saldoReal={s.saldoReal}
+        caixaInformado={caixa.valor}
       />
 
       {/* Caixa atual + saúde do mês lado a lado em telas grandes */}

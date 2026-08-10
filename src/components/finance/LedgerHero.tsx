@@ -16,6 +16,7 @@ export function LedgerHero({
   saidaReal,
   saldoEstimado,
   saldoReal,
+  caixaInformado,
 }: {
   label: string;
   entradaEstimada: number;
@@ -24,10 +25,18 @@ export function LedgerHero({
   saidaReal: number;
   saldoEstimado: number;
   saldoReal: number;
+  /** Quanto a pessoa informou ter de verdade (finan_caixa_atual). Quando
+   *  presente, vira o número principal do card — é a verdade que ela digitou,
+   *  em vez do fluxo (entradas-saídas) que pode ficar negativo por atraso de
+   *  registro mesmo quando ela tem dinheiro guardado. */
+  caixaInformado?: number | null;
 }) {
-  const positivo = saldoReal >= 0;
+  const usandoCaixa = caixaInformado != null;
+  const saldoExibido = usandoCaixa ? caixaInformado! : saldoReal;
+  const positivo = saldoExibido >= 0;
   const pctEstimado =
-    saldoEstimado !== 0 ? Math.round((saldoReal / saldoEstimado) * 100) : null;
+    saldoEstimado !== 0 ? Math.round((saldoExibido / saldoEstimado) * 100) : null;
+  const diferencaDoFluxo = usandoCaixa ? caixaInformado! - saldoReal : 0;
 
   return (
     <div className="receipt-edge overflow-hidden rounded-lg border border-border bg-card">
@@ -35,6 +44,7 @@ export function LedgerHero({
         <div className="flex items-baseline justify-between gap-3">
           <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
             Saldo · {label}
+            {usandoCaixa && <span className="ml-1.5 normal-case text-primary">(seu caixa)</span>}
           </div>
           {pctEstimado !== null && (
             <div className="num font-mono text-[11px] text-muted-foreground">
@@ -50,12 +60,23 @@ export function LedgerHero({
               positivo ? "text-foreground" : "text-destructive",
             )}
           >
-            {formatBRL(saldoReal)}
+            {formatBRL(saldoExibido)}
           </div>
           <div className="num pb-1 font-mono text-xs text-muted-foreground">
             estimado {formatBRL(saldoEstimado)}
           </div>
         </div>
+
+        {usandoCaixa && Math.abs(diferencaDoFluxo) >= 0.01 && (
+          <div className="mt-1.5 font-mono text-[11px] text-muted-foreground">
+            Fluxo calculado (entradas − saídas): {formatBRL(saldoReal)}
+            {" · "}
+            <span className={diferencaDoFluxo >= 0 ? "text-[color:var(--color-success)]" : "text-destructive"}>
+              {diferencaDoFluxo >= 0 ? "+" : ""}
+              {formatBRL(diferencaDoFluxo)} não registrado
+            </span>
+          </div>
+        )}
       </div>
 
       {/* linha de corte — separa o número-herói do detalhamento, como o
