@@ -4,13 +4,12 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui-extra/Section";
 import {
   CalendarCheck,
-  Repeat,
+  Target,
   Snowflake,
-  ShieldCheck,
-  Rocket,
   Settings,
   ChevronRight,
 } from "lucide-react";
+
 
 export const Route = createFileRoute("/mais")({
   head: () => ({
