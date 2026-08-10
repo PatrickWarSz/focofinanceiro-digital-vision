@@ -213,7 +213,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
             <UserMenu />
           </header>
-          <main className="min-w-0 flex-1 px-4 py-6 pb-24 md:px-8 md:py-8 md:pb-10">{children}</main>
+          <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-6 pb-24 md:px-8 md:py-7 md:pb-10 2xl:px-12">
+            {children}
+          </main>
+
         </div>
       </div>
       <MobileBottomNav />
