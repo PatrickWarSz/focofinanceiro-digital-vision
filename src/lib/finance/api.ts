@@ -1,5 +1,5 @@
 import { supabase as supabaseClient } from "@/lib/supabase";
-import { MONTHS, type MonthKey, type FinanceState, type MonthData } from "./types";
+import { MONTHS, type MonthKey, type FinanceState, type MonthData, type CoachMemoria } from "./types";
 import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
 
 // Mesmo padrão de guard usado no UserMenu.tsx: se as env vars faltarem, falha
@@ -501,6 +501,58 @@ export const dividaLancamentosApi = {
 
 
 // ============================================================================
+// Memória de longo prazo do Coach IA
+// ============================================================================
+
+function rowToMemoria(row: any): CoachMemoria {
+  return {
+    id: row.id,
+    categoria: row.categoria,
+    conteudo: row.conteudo,
+    peso: Number(row.peso),
+    vezesReforcado: Number(row.vezes_reforcado),
+    criadoEm: row.criado_em,
+    atualizadoEm: row.atualizado_em,
+  };
+}
+
+export const coachMemoriaApi = {
+  /** As memórias mais relevantes primeiro — é isso que entra no prompt da IA. */
+  listar: async (limite = 40): Promise<CoachMemoria[]> => {
+    const { data, error } = await supabase
+      .from("finan_coach_memoria")
+      .select("*")
+      .eq("ativo", true)
+      .order("peso", { ascending: false })
+      .order("atualizado_em", { ascending: false })
+      .limit(limite);
+    if (error) {
+      console.error("[finance/api] coachMemoriaApi.listar", error);
+      return [];
+    }
+    return (data ?? []).map(rowToMemoria);
+  },
+  inserir: (m: { categoria: string; conteudo: string; peso?: number }) =>
+    supabase.from("finan_coach_memoria").insert({
+      categoria: m.categoria,
+      conteudo: m.conteudo,
+      peso: m.peso ?? 3,
+    }),
+  /** Mesmo fato apareceu de novo: em vez de duplicar, reforça a confiança dele. */
+  reforcar: (id: string, pesoAtual: number, vezesReforcado: number) =>
+    supabase
+      .from("finan_coach_memoria")
+      .update({
+        peso: Math.min(5, pesoAtual + 1),
+        vezes_reforcado: vezesReforcado + 1,
+        atualizado_em: new Date().toISOString(),
+      })
+      .eq("id", id),
+  remover: (id: string) =>
+    supabase.from("finan_coach_memoria").update({ ativo: false }).eq("id", id),
+};
+
+// ============================================================================
 // Reset total (perigoso — usado só em Configurações, com confirmação na UI)
 // ============================================================================
 export async function resetAllCloud(): Promise<void> {
@@ -508,7 +560,7 @@ export async function resetAllCloud(): Promise<void> {
     "finan_transacoes", "finan_estimativas", "finan_faturas_cartao", "finan_dividas_mes",
     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
-    "finan_cartoes", "finan_categorias",
+    "finan_cartoes", "finan_categorias", "finan_coach_memoria",
   ];
   for (const t of tables) {
     // RLS já restringe ao workspace do usuário logado.

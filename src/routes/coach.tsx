@@ -3,10 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui-extra/Section";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { AiPlanner } from "@/components/finance/AiPlanner";
 import { useFinance, monthSummary } from "@/lib/finance/store";
-import { MONTHS, type MonthKey } from "@/lib/finance/types";
+import { MONTHS, type MonthKey, type CoachMemoria } from "@/lib/finance/types";
+import { coachMemoriaApi } from "@/lib/finance/api";
 import { chatWithCoach, type AjusteOrcamento } from "@/lib/coach.functions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,7 +24,8 @@ import {
   Wand2,
   Check,
   CheckCircle2,
-  MessageCircle,
+  Brain,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/finance/format";
@@ -38,7 +38,7 @@ export const Route = createFileRoute("/coach")({
       {
         name: "description",
         content:
-          "Converse com seu consultor financeiro pessoal ou deixe a IA montar o planejamento do mês inteiro por você.",
+          "Converse com seu consultor financeiro pessoal: ele acompanha seus gastos, dívidas e metas e ajuda a organizar sua vida financeira.",
       },
     ],
   }),
@@ -107,14 +107,58 @@ function CoachPage() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [memorias, setMemorias] = useState<CoachMemoria[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const mesAtual: MonthKey = MONTHS[new Date().getMonth()].key;
-  const [tab, setTab] = useState<"conversa" | "plano">("conversa");
-  const [mesPlano, setMesPlano] = useState<MonthKey>(mesAtual);
 
   useEffect(() => {
     setMessages(loadMessages());
+    coachMemoriaApi.listar().then(setMemorias);
   }, []);
+
+  /**
+   * Compara um fato novo com o que já está guardado. Se for essencialmente a
+   * mesma coisa (a IA descreveu de novo algo que já sabia), reforçamos a
+   * confiança em vez de duplicar a memória — é isso que a faz "aprender" ao
+   * invés de só acumular texto repetido.
+   */
+  const encontrarMemoriaParecida = (conteudo: string) => {
+    const norm = (s: string) => s.toLowerCase().trim();
+    const alvo = norm(conteudo);
+    return memorias.find((m) => {
+      const existente = norm(m.conteudo);
+      return existente === alvo || existente.includes(alvo) || alvo.includes(existente);
+    });
+  };
+
+  /** Grava as memórias novas propostas pelo Coach após uma resposta. Roda em
+   * segundo plano — nunca deve travar ou quebrar a conversa. */
+  const salvarMemoriasNovas = async (
+    novas: { categoria: string; conteudo: string; peso: number }[],
+  ) => {
+    if (novas.length === 0) return;
+    let houveFatoNovo = false;
+    for (const n of novas) {
+      const parecida = encontrarMemoriaParecida(n.conteudo);
+      try {
+        if (parecida) {
+          await coachMemoriaApi.reforcar(parecida.id, parecida.peso, parecida.vezesReforcado);
+        } else {
+          await coachMemoriaApi.inserir(n);
+          houveFatoNovo = true;
+        }
+      } catch (e) {
+        console.error("[coach] salvarMemoriasNovas", e);
+      }
+    }
+    const atualizadas = await coachMemoriaApi.listar();
+    setMemorias(atualizadas);
+    if (houveFatoNovo) {
+      toast.success("🧠 Aprendi algo novo sobre você", {
+        description: "Vou usar isso pra deixar os próximos conselhos mais certeiros.",
+      });
+    }
+  };
 
   useEffect(() => {
     saveMessages(messages);
@@ -234,6 +278,12 @@ function CoachPage() {
         data: {
           messages: historyForAI,
           contexto: buildContexto(),
+          memorias: memorias.map((m) => ({
+            id: m.id,
+            categoria: m.categoria,
+            conteudo: m.conteudo,
+            peso: m.peso,
+          })),
         },
       });
       const assistant: Msg = {
@@ -244,6 +294,8 @@ function CoachPage() {
         createdAt: Date.now(),
       };
       setMessages((prev) => [...prev, assistant]);
+      // Não bloqueia a resposta na tela — grava a memória em segundo plano.
+      void salvarMemoriasNovas(res.memoriasNovas ?? []);
     } catch (e) {
       const err = e instanceof Error ? e.message : "Erro inesperado.";
       toast.error("O Coach não conseguiu responder", { description: err });
@@ -270,9 +322,7 @@ function CoachPage() {
 
   /**
    * Grava os ajustes de orçamento que a IA propôs — só roda quando o
-   * usuário clica em "Aplicar" no cartão, nunca sozinho. Mesmo mapeamento
-   * grupo → bucket que o Planejador (AiPlanner.tsx) já usa, pra manter
-   * consistência entre as duas features de IA que escrevem estimativas.
+   * usuário clica em "Aplicar" no cartão, nunca sozinho.
    */
   const aplicarAjustes = (msgId: string, ajustes: AjusteOrcamento[]) => {
     for (const a of ajustes) {
@@ -291,9 +341,8 @@ function CoachPage() {
       <PageHeader
         eyebrow="IA · seu lado"
         title="Consultor IA"
-        description="Converse à vontade ou peça um planejamento completo do mês. Nada é gravado no programa sem você confirmar."
+        description="Converse à vontade sobre sua vida financeira. Mudanças no orçamento só valem se você confirmar — mas o Coach vai lembrando o que aprende sobre você a cada conversa."
         action={
-          tab === "conversa" &&
           messages.length > 0 && (
             <Button variant="outline" size="sm" onClick={clearChat} className="gap-1.5">
               <Trash2 className="size-3.5" /> Limpar conversa
@@ -302,18 +351,7 @@ function CoachPage() {
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as "conversa" | "plano")}>
-        <TabsList className="mb-4">
-          <TabsTrigger value="conversa" className="gap-1.5">
-            <MessageCircle className="size-3.5" /> Conversa
-          </TabsTrigger>
-          <TabsTrigger value="plano" className="gap-1.5">
-            <Wand2 className="size-3.5" /> Plano completo
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="conversa" className="mt-0">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
         {/* Chat */}
         <div className="flex h-[calc(100vh-220px)] min-h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-card">
           {/* Mensagens */}
@@ -440,33 +478,42 @@ function CoachPage() {
                 em cartões abaixo da resposta e só é gravado no que você clicar "Aplicar".
               </p>
             </div>
+
+            {memorias.length > 0 && (
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">
+                  <Brain className="size-3" /> O que o Coach já sabe
+                </div>
+                <div className="space-y-1.5">
+                  {memorias.slice(0, 8).map((m) => (
+                    <div
+                      key={m.id}
+                      className="group flex items-start justify-between gap-2 rounded-md px-2 py-1.5 text-xs text-foreground/80 hover:bg-surface"
+                    >
+                      <span className="leading-relaxed">{m.conteudo}</span>
+                      <button
+                        onClick={async () => {
+                          await coachMemoriaApi.remover(m.id);
+                          setMemorias((prev) => prev.filter((x) => x.id !== m.id));
+                        }}
+                        className="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                        title="Esquecer isso"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {memorias.length > 8 && (
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    +{memorias.length - 8} outra{memorias.length - 8 > 1 ? "s" : ""} lembrança{memorias.length - 8 > 1 ? "s" : ""}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </aside>
       </div>
-        </TabsContent>
-
-        <TabsContent value="plano" className="mt-0">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">Aplicar no mês:</span>
-            {MONTHS.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => setMesPlano(m.key)}
-                className={cn(
-                  "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                  mesPlano === m.key
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border text-muted-foreground hover:bg-muted",
-                )}
-              >
-                {m.short}
-              </button>
-            ))}
-          </div>
-          <AiPlanner mes={mesPlano} />
-        </TabsContent>
-      </Tabs>
     </AppShell>
   );
 }

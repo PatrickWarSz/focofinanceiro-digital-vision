@@ -62,6 +62,19 @@ const CoachInputSchema = z.object({
       )
       .max(150),
   }),
+  /** Memória de longo prazo: fatos que o Coach já aprendeu sobre essa pessoa
+   * em conversas anteriores (não são dados do mês — vêm do banco). */
+  memorias: z
+    .array(
+      z.object({
+        id: z.string(),
+        categoria: z.enum(["perfil", "comportamento", "preferencia", "alerta"]),
+        conteudo: z.string().max(240),
+        peso: z.number().min(1).max(5),
+      }),
+    )
+    .max(40)
+    .default([]),
 });
 
 export type CoachInput = z.infer<typeof CoachInputSchema>;
@@ -74,12 +87,20 @@ const AjusteOrcamentoSchema = z.object({
   motivo: z.string().max(200).default(""),
 });
 
+const MemoriaNovaSchema = z.object({
+  categoria: z.enum(["perfil", "comportamento", "preferencia", "alerta"]),
+  conteudo: z.string().min(1).max(240),
+  peso: z.number().min(1).max(5).default(3),
+});
+
 const CoachReplySchema = z.object({
   resposta: z.string().min(1).max(4000),
   ajustesOrcamento: z.array(AjusteOrcamentoSchema).max(10).default([]),
+  memoriasNovas: z.array(MemoriaNovaSchema).max(3).default([]),
 });
 
 export type AjusteOrcamento = z.infer<typeof AjusteOrcamentoSchema>;
+export type MemoriaNova = z.infer<typeof MemoriaNovaSchema>;
 
 const SYSTEM_PROMPT = `Você é o "Coach FocoFinanceiro" — um consultor financeiro pessoal brasileiro, próximo, empático e prático. Você atende uma pessoa que está tentando organizar a vida financeira e muitas vezes se sente perdida ou envergonhada com dinheiro.
 
@@ -126,14 +147,40 @@ NOVA CAPACIDADE — PROPOR AJUSTE DE ORÇAMENTO:
   a estimativa do aluguel aí embaixo, dá uma olhada") pra nunca haver um número no texto diferente
   do número no card.
 
+NOVA CAPACIDADE — MEMÓRIA DE LONGO PRAZO:
+- Você recebe um bloco "🧠 O QUE VOCÊ JÁ SABE SOBRE ESSA PESSOA" com fatos aprendidos em conversas
+  anteriores. USE-OS sem perguntar de novo o que já sabe — é isso que separa você de uma calculadora.
+  Ex.: se a memória diz que ela já tentou cortar delivery e não conseguiu sustentar, não sugira
+  "corte o delivery" como se fosse novidade; reconheça a tentativa anterior e proponha algo diferente.
+- Quando descobrir algo NOVO e DURADOURO sobre a pessoa — não um número do mês, mas um padrão real:
+  um objetivo de vida, uma restrição, um hábito recorrente, uma decisão que ela tomou, uma reação
+  emocional a um tema — registre em "memoriasNovas". Categorias:
+  • "perfil": fatos estáveis (profissão, composição familiar, fonte de renda, cidade).
+  • "comportamento": padrões que se repetem (ex.: "gasta mais no fim de semana", "esquece de
+    lançar transações de cartão").
+  • "preferencia": o que ela valoriza ou prioriza (ex.: "prefere juntar pra viagem a pagar dívida
+    mais rápido", "prioriza tranquilidade a rentabilidade").
+  • "alerta": algo sensível que merece cuidado nas próximas conversas (ex.: "já demonstrou
+    ansiedade ao falar da dívida do cartão", "está tentando conciliar orçamento com o parceiro").
+- NÃO registre: números específicos de um mês (isso já é contexto automático), o conteúdo literal
+  da pergunta que ela acabou de fazer, ou qualquer coisa que já apareça no bloco de memória.
+- Máximo 3 memórias novas por resposta, e só quando realmente houver algo duradouro a guardar — na
+  maioria das respostas "memoriasNovas" deve ser [].
+- "peso" (1-5) é sua confiança/relevância daquilo: 5 = ela disse isso de forma explícita e central
+  pra vida dela; 2-3 = você inferiu ou é secundário.
+
 FORMATO DE RESPOSTA — responda SEMPRE e SOMENTE com um JSON válido (sem markdown, sem \`\`\`, sem texto fora do JSON):
 {
   "resposta": "seu texto normal aqui, seguindo todas as regras de estilo acima",
   "ajustesOrcamento": [
     {"categoria": "Mercado", "grupo": "essencial", "valorAtual": 600, "valorSugerido": 750, "motivo": "frase curta"}
+  ],
+  "memoriasNovas": [
+    {"categoria": "preferencia", "conteudo": "prioriza juntar pra viagem de fim de ano mais do que quitar a dívida do cartão rápido", "peso": 4}
   ]
 }
-Se não há ajuste a propor, "ajustesOrcamento" deve ser um array vazio: [].`;
+Se não há ajuste a propor, "ajustesOrcamento" deve ser []. Se não há nada novo e duradouro a
+guardar, "memoriasNovas" deve ser [].`;
 
 function buildContextoBlock(c: CoachInput["contexto"]): string {
   const top =
@@ -206,14 +253,36 @@ ${hist}
 USE esses números para personalizar. Se um número for zero/vazio, comente isso só se for relevante para a pergunta.`;
 }
 
+function buildMemoriaBlock(memorias: CoachInput["memorias"]): string {
+  if (memorias.length === 0) {
+    return "🧠 O QUE VOCÊ JÁ SABE SOBRE ESSA PESSOA:\n  (ainda não há nada registrado — essa é a base do que vai ficando mais esperto com o tempo.)";
+  }
+  const porCategoria: Record<string, string[]> = {};
+  for (const m of memorias) {
+    (porCategoria[m.categoria] ??= []).push(m.conteudo);
+  }
+  const labels: Record<string, string> = {
+    perfil: "Perfil",
+    comportamento: "Padrões de comportamento",
+    preferencia: "Preferências e prioridades",
+    alerta: "Pontos de atenção",
+  };
+  const blocos = Object.entries(porCategoria)
+    .map(([cat, itens]) => `  ${labels[cat] ?? cat}:\n${itens.map((i) => `    • ${i}`).join("\n")}`)
+    .join("\n");
+  return `🧠 O QUE VOCÊ JÁ SABE SOBRE ESSA PESSOA (de conversas anteriores — use sem perguntar de novo):\n${blocos}`;
+}
+
 export const chatWithCoach = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => CoachInputSchema.parse(input))
   .handler(async ({ data }) => {
     const contextoBlock = buildContextoBlock(data.contexto);
+    const memoriaBlock = buildMemoriaBlock(data.memorias);
 
     const messages = [
       { role: "system" as const, content: SYSTEM_PROMPT },
       { role: "system" as const, content: contextoBlock },
+      { role: "system" as const, content: memoriaBlock },
       ...data.messages.map((m) => ({ role: m.role, content: m.content })),
     ];
 
@@ -224,7 +293,7 @@ export const chatWithCoach = createServerFn({ method: "POST" })
       jsonMode: true,
     });
 
-    // Mesmo padrão defensivo de parsing usado em ai-plan.functions.ts: a IA
+    // Padrão defensivo de parsing: a IA
     // deve devolver só JSON, mas às vezes embrulha em ```json ou sobra texto
     // em volta — extrai o primeiro bloco {...} antes de validar com Zod.
     let txt = raw.trim();
@@ -238,18 +307,29 @@ export const chatWithCoach = createServerFn({ method: "POST" })
       parsedRaw = JSON.parse(txt);
     } catch {
       // Fallback: se a IA ignorou o jsonMode e mandou texto puro, ainda assim
-      // respondemos com a conversa (sem ajustes) em vez de quebrar o chat.
-      return { resposta: raw.trim() || "(sem resposta)", ajustesOrcamento: [], generatedAt: new Date().toISOString() };
+      // respondemos com a conversa (sem ajustes/memórias) em vez de quebrar o chat.
+      return {
+        resposta: raw.trim() || "(sem resposta)",
+        ajustesOrcamento: [],
+        memoriasNovas: [],
+        generatedAt: new Date().toISOString(),
+      };
     }
 
     const parsed = CoachReplySchema.safeParse(parsedRaw);
     if (!parsed.success) {
-      return { resposta: raw.trim() || "(sem resposta)", ajustesOrcamento: [], generatedAt: new Date().toISOString() };
+      return {
+        resposta: raw.trim() || "(sem resposta)",
+        ajustesOrcamento: [],
+        memoriasNovas: [],
+        generatedAt: new Date().toISOString(),
+      };
     }
 
     return {
       resposta: parsed.data.resposta,
       ajustesOrcamento: parsed.data.ajustesOrcamento,
+      memoriasNovas: parsed.data.memoriasNovas,
       generatedAt: new Date().toISOString(),
     };
   });

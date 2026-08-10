@@ -24,6 +24,23 @@ export type CategoryGroup =
   | "pagamento"
   | "contribuicao";
 
+/**
+ * Memória de longo prazo do Coach IA: fatos e padrões que a IA aprende sobre
+ * a pessoa ao longo das conversas (não é dado financeiro do mês, é contexto
+ * sobre o usuário — objetivos, hábitos, restrições, decisões já tomadas).
+ */
+export type MemoriaCategoria = "perfil" | "comportamento" | "preferencia" | "alerta";
+
+export interface CoachMemoria {
+  id: string;
+  categoria: MemoriaCategoria;
+  conteudo: string;
+  peso: number; // 1-5, quanto maior mais relevante/confiável
+  vezesReforcado: number;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
 /** Paleta de cores para categorias (pré-definida). */
 export const CATEGORY_COLORS = [
   "#2563EB", // azul
