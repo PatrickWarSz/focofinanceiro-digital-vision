@@ -3,7 +3,6 @@ import {
   CalendarCheck,
   Settings,
   Wallet,
-  Repeat,
   Target,
   Moon,
   Sun,
@@ -12,8 +11,6 @@ import {
   Home,
   BarChart3,
   Calendar,
-  ShieldCheck,
-  Rocket,
   LayoutGrid,
 } from "lucide-react";
 
