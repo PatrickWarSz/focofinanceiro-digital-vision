@@ -4,13 +4,12 @@ import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui-extra/Section";
 import {
   CalendarCheck,
-  Repeat,
+  Target,
   Snowflake,
-  ShieldCheck,
-  Rocket,
   Settings,
   ChevronRight,
 } from "lucide-react";
+
 
 export const Route = createFileRoute("/mais")({
   head: () => ({
@@ -29,10 +28,9 @@ const PLANEJAMENTO: {
   description: string;
 }[] = [
   { to: "/calendario", icon: CalendarCheck, title: "Calendário", description: "Contas e vencimentos do mês." },
-  { to: "/recorrencias", icon: Repeat, title: "Recorrências", description: "Lançamentos que se repetem todo mês." },
+  { to: "/metas", icon: Target, title: "Metas", description: "Objetivos e aportes mensais." },
   { to: "/dividas", icon: Snowflake, title: "Bola de Neve", description: "Estratégia de quitação de dívidas." },
-  { to: "/reserva", icon: ShieldCheck, title: "Reserva de emergência", description: "Quanto você já guardou pra imprevistos." },
-  { to: "/independencia", icon: Rocket, title: "Independência financeira", description: "Sua trilha rumo à liberdade financeira." },
+
 ];
 
 function ModuleCard({ to, icon: Icon, title, description }: (typeof PLANEJAMENTO)[number]) {

@@ -308,7 +308,7 @@ const FEATURES = [
   "Lançamentos ilimitados de entradas e saídas",
   "Planejamento mensal completo (12 meses)",
   "Cartões de crédito e faturas por mês",
-  "Metas, recorrências e Bola de Neve",
+  "Metas e Bola de Neve",
   "Coach IA e insights financeiros",
   "Backup em nuvem e exportação JSON",
 ];
