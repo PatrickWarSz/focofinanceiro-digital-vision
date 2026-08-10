@@ -1098,9 +1098,31 @@ function MonthPage() {
         </div>
       )}
 
+      {/* Herói do mês — tratado como o topo de um extrato */}
+      <LedgerHero
+        label={label}
+        entradaEstimada={s.entradaEstimada}
+        entradaReal={s.entradaReal}
+        saidaEstimada={s.saidaEstimadaTotal}
+        saidaReal={s.saidaRealTotal}
+        saldoEstimado={s.saldoEstimado}
+        saldoReal={s.saldoReal}
+      />
+
+      {/* Caixa atual + saúde do mês lado a lado em telas grandes */}
+      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <CaixaAtualCard
+          ano={state.ano}
+          mes={mes}
+          aReceber={Math.max(s.entradaEstimada - s.entradaReal, 0)}
+          aPagar={Math.max(s.saidaEstimadaTotal - s.saidaRealTotal, 0)}
+        />
+        <HealthScoreCard score={calcHealthScore(state, mes)} />
+      </div>
+
       {/* Checklist de primeiros passos — some quando o mês tem atividade */}
       {!hasNoCats && s.entradaEstimada === 0 && md.transactions.length === 0 && (
-        <div className="mb-6 rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.06] to-primary/[0.02] p-5">
+        <div className="mt-6 rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.06] to-primary/[0.02] p-5">
           <div className="mb-3 flex items-center gap-2">
             <div className="grid size-8 place-items-center rounded-md bg-primary text-primary-foreground">
               <Sparkles className="size-4" />
@@ -1112,7 +1134,7 @@ function MonthPage() {
               </p>
             </div>
           </div>
-          <ol className="space-y-2 text-sm">
+          <ol className="grid gap-2 text-sm lg:grid-cols-3">
             <li className="flex items-start gap-3 rounded-md border border-border bg-card p-3">
               <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">1</span>
               <div className="flex-1">
@@ -1146,39 +1168,13 @@ function MonthPage() {
         </div>
       )}
 
-
-      {/* Herói do mês — tratado como o topo de um extrato */}
-      <LedgerHero
-        label={label}
-        entradaEstimada={s.entradaEstimada}
-        entradaReal={s.entradaReal}
-        saidaEstimada={s.saidaEstimadaTotal}
-        saidaReal={s.saidaRealTotal}
-        saldoEstimado={s.saldoEstimado}
-        saldoReal={s.saldoReal}
-      />
-
-      {/* Caixa atual — quanto a pessoa tem de verdade, além do fluxo do mês */}
-      <div className="mt-4">
-        <CaixaAtualCard
-          ano={state.ano}
-          mes={mes}
-          aReceber={Math.max(s.entradaEstimada - s.entradaReal, 0)}
-          aPagar={Math.max(s.saidaEstimadaTotal - s.saidaRealTotal, 0)}
-        />
-      </div>
-
-      {/* Health Score do mês */}
-      <div className="mt-4">
-        <HealthScoreCard score={calcHealthScore(state, mes)} />
-      </div>
-
-
-      {/* Aviso quando não há estimativas — chama atenção pro Planejamento */}
+      {/* Aviso quando não há estimativas — só quando o mês já tem movimento */}
       {!hasNoCats &&
+        md.transactions.length > 0 &&
         s.entradaEstimada === 0 &&
         s.essencialEstimado === 0 &&
         s.naoEssEstimado === 0 && (
+
           <div className="mt-4 flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/[0.05] p-4">
             <div className="grid size-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
               <Target className="size-4" />
