@@ -10,7 +10,6 @@ import {
   Sparkles,
   Home,
   BarChart3,
-  Calendar,
   LayoutGrid,
 } from "lucide-react";
 
