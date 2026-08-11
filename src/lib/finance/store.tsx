@@ -1098,11 +1098,8 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
   const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {
-    const inicial = card.faturaInicial[mes] || 0;
-    const novasCompras = md.transactions
-      .filter((t) => t.cardId === card.id && !t.proxMes)
-      .reduce((a, b) => a + b.valor, 0);
-    return acc + inicial + novasCompras;
+    const { total } = cardInvoiceAtual(state, mes, card.id);
+    return acc + total;
   }, 0);
 
   const saidaEstimadaTotal =
@@ -1137,13 +1134,43 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   };
 }
 
-export function cardInvoiceAtual(state: FinanceState, mes: MonthKey, cardId: string) {
-  const md = state.meses[mes];
+export function cardInvoiceAtual(
+  state: FinanceState,
+  mes: MonthKey,
+  cardId: string,
+): { inicial: number; novasCompras: number; total: number; pago: number; calculado: boolean } {
   const card = state.cartoes.find((c) => c.id === cardId);
-  if (!card) return { inicial: 0, novasCompras: 0, total: 0 };
-  const inicial = card.faturaInicial[mes] || 0;
-  const novasCompras = md.transactions
+  if (!card) return { inicial: 0, novasCompras: 0, total: 0, pago: 0, calculado: false };
+
+  const idx = MONTHS.findIndex((m) => m.key === mes);
+  let inicial: number;
+  let calculado = false;
+
+  if (idx > 0) {
+    // Carry-over automático: o que sobrou sem pagar no mês anterior vira a
+    // fatura inicial deste mês, sem precisar digitar nada. Só recorre ao
+    // valor digitado manualmente quando o mês anterior não tem NENHUMA
+    // fatura rastreada (ex.: antes de você começar a usar o app pra valer,
+    // ou fatura pré-cadastrada de um ano futuro) — assim não some dado que
+    // você já digitou de propósito pra bootstrapar o histórico.
+    const mesAnterior = MONTHS[idx - 1].key;
+    const anterior = cardInvoiceAtual(state, mesAnterior, cardId);
+    if (anterior.total > 0) {
+      inicial = Math.max(anterior.total - anterior.pago, 0);
+      calculado = true;
+    } else {
+      inicial = card.faturaInicial[mes] || 0;
+    }
+  } else {
+    // Janeiro: não tem mês anterior no ano corrente — sempre manual
+    // (é o ponto de partida da dívida que já existia antes do app).
+    inicial = card.faturaInicial[mes] || 0;
+  }
+
+  const novasCompras = state.meses[mes].transactions
     .filter((t) => t.cardId === cardId && !t.proxMes)
     .reduce((a, b) => a + b.valor, 0);
-  return { inicial, novasCompras, total: inicial + novasCompras };
+  const pago = state.meses[mes].invoices.find((i) => i.cardId === cardId)?.valorPago || 0;
+
+  return { inicial, novasCompras, total: inicial + novasCompras, pago, calculado };
 }

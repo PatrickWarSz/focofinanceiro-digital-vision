@@ -301,33 +301,6 @@ export const mesApi = {
 };
 
 // ============================================================================
-// Caixa atual (dinheiro real em conta, por ano/mês)
-// ============================================================================
-export const caixaApi = {
-  get: async (ano: number, mes: MonthKey): Promise<{ valor: number; atualizadoEm: string } | null> => {
-    const { data, error } = await supabase
-      .from("finan_caixa_atual")
-      .select("valor, atualizado_em")
-      .eq("ano", ano)
-      .eq("mes", monthKeyToNumber(mes))
-      .maybeSingle();
-    if (error) {
-      console.error("[finance/api] caixaApi.get", error);
-      return null;
-    }
-    if (!data) return null;
-    return { valor: Number(data.valor), atualizadoEm: data.atualizado_em };
-  },
-  set: (ano: number, mes: MonthKey, valor: number) =>
-    supabase.from("finan_caixa_atual").upsert(
-      { ano, mes: monthKeyToNumber(mes), valor, atualizado_em: new Date().toISOString() },
-      { onConflict: "workspace_id,ano,mes" },
-    ),
-  remove: (ano: number, mes: MonthKey) =>
-    supabase.from("finan_caixa_atual").delete().eq("ano", ano).eq("mes", monthKeyToNumber(mes)),
-};
-
-// ============================================================================
 // Transações
 // ============================================================================
 export const transacoesApi = {

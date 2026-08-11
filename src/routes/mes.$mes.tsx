@@ -29,8 +29,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { formatBRL } from "@/lib/finance/format";
-import { CaixaAtualCard } from "@/components/finance/CaixaAtualCard";
-import { useCaixaAtual } from "@/lib/finance/caixa";
 import {
   Plus,
   Trash2,
@@ -382,7 +380,7 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
       {/* Mobile: lista em cards (sem overflow horizontal) */}
       <div className="grid gap-2 md:hidden">
         {state.cartoes.map((card) => {
-          const { inicial, total } = cardInvoiceAtual(state, mes, card.id);
+          const { inicial, total, calculado } = cardInvoiceAtual(state, mes, card.id);
           const pago = state.meses[mes].invoices.find((i) => i.cardId === card.id)?.valorPago ?? 0;
           return (
             <div key={card.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
@@ -392,8 +390,17 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div>
-                  <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Fatura anterior</div>
-                  <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
+                  <div className="mb-1 flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Fatura anterior
+                    {calculado && <span className="normal-case text-primary">· auto</span>}
+                  </div>
+                  {calculado ? (
+                    <div className="flex h-9 items-center justify-end rounded-md border border-dashed border-border/80 bg-surface px-2">
+                      <MoneyText value={inicial} tone="muted" />
+                    </div>
+                  ) : (
+                    <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
+                  )}
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Pago</div>
@@ -418,13 +425,20 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
           </thead>
           <tbody className="divide-y divide-border">
             {state.cartoes.map((card) => {
-              const { inicial, total } = cardInvoiceAtual(state, mes, card.id);
+              const { inicial, total, calculado } = cardInvoiceAtual(state, mes, card.id);
               const pago = state.meses[mes].invoices.find((i) => i.cardId === card.id)?.valorPago ?? 0;
               return (
                 <tr key={card.id}>
                   <td className="px-2 py-1 text-sm">{card.nome}</td>
                   <td className="px-1 py-1">
-                    <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
+                    {calculado ? (
+                      <div className="flex items-center justify-end gap-1 pr-2">
+                        <MoneyText value={inicial} tone="muted" />
+                        <span className="text-[10px] text-primary">auto</span>
+                      </div>
+                    ) : (
+                      <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
+                    )}
                   </td>
                   <td className="px-2 py-2 text-right"><MoneyText value={total} /></td>
                   <td className="px-1 py-1">
@@ -1032,8 +1046,6 @@ function MonthPage() {
   const status: "atual" | "passado" | "futuro" =
     isMesAtual ? "atual" : idx < idxAtual ? "passado" : "futuro";
 
-  const caixa = useCaixaAtual(state.ano, mes);
-
   return (
     <AppShell>
       {/* Cabeçalho do mês — foco em qual mês está aberto */}
@@ -1152,17 +1164,9 @@ function MonthPage() {
         saidaReal={s.saidaRealTotal}
         saldoEstimado={s.saldoEstimado}
         saldoReal={s.saldoReal}
-        caixaInformado={caixa.valor}
       />
 
-      {/* Caixa atual + saúde do mês lado a lado em telas grandes */}
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <CaixaAtualCard
-          ano={state.ano}
-          mes={mes}
-          aReceber={Math.max(s.entradaEstimada - s.entradaReal, 0)}
-          aPagar={Math.max(s.saidaEstimadaTotal - s.saidaRealTotal, 0)}
-        />
+      <div className="mt-4">
         <HealthScoreCard score={calcHealthScore(state, mes)} />
       </div>
 
