@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader, Section } from "@/components/ui-extra/Section";
 import { useFinance } from "@/lib/finance/store";
-import { MONTHS, CATEGORY_COLORS, type SnowballDebt } from "@/lib/finance/types";
+import { MONTHS, CATEGORY_COLORS, parcelaOf, TIPO_CREDOR_LABEL, type SnowballDebt, type TipoCredor } from "@/lib/finance/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,10 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ColorPicker } from "@/components/finance/ColorPicker";
+import { ComparadorEstrategia } from "@/components/finance/ComparadorEstrategia";
 import { EmptyState } from "@/components/ui-extra/EmptyState";
 import { formatBRL } from "@/lib/finance/format";
 import { cn } from "@/lib/utils";
@@ -57,6 +60,9 @@ function DividasPage() {
     valorInicial: "",
     prazoMeses: "",
     cor: CATEGORY_COLORS[0] as string,
+    credor: "",
+    tipoCredor: "" as TipoCredor | "",
+    taxaJurosMensal: "",
   });
   // Dialog de lançamento (pagamento variável ou ajuste de saldo) aberto no momento.
   const [lancamentoDialog, setLancamentoDialog] = useState<{
@@ -64,6 +70,10 @@ function DividasPage() {
     mode: "pagamento" | "ajuste";
     periodo?: string; // "YYYY-MM" — só no modo pagamento, clicado a partir da grade de meses
   } | null>(null);
+  // Dialog de edição de credor/tipo/juros/negociação/negativada.
+  const [detalhesDialog, setDetalhesDialog] = useState<SnowballDebt | null>(null);
+  // Dialog de pagamento avulso "Snowflake" — dinheiro extra sem ligação com a parcela do mês.
+  const [snowflakeDialog, setSnowflakeDialog] = useState<SnowballDebt | null>(null);
 
   // Ordenadas: menor saldo primeiro (snowball). Quitadas por último.
   const ordered = useMemo(
@@ -86,7 +96,7 @@ function DividasPage() {
   // Parcela liberada = soma das parcelas de dívidas já quitadas (efeito bola de neve)
   const parcelaLiberada = state.snowball
     .filter((d) => d.valorAtual === 0)
-    .reduce((a, d) => a + (d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : 0), 0);
+    .reduce((a, d) => a + (d.prazoMeses && d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : 0), 0);
 
   // Foco atual (menor dívida ainda em aberto)
   const foco = ordered.find((d) => d.valorAtual > 0);
@@ -110,8 +120,14 @@ function DividasPage() {
       prazoMeses: prazo,
       minMensal: valor / prazo,
       cor: form.cor,
+      credor: form.credor.trim() || undefined,
+      tipoCredor: form.tipoCredor || undefined,
+      taxaJurosMensal: form.taxaJurosMensal ? parseFloat(form.taxaJurosMensal.replace(",", ".")) : undefined,
     });
-    setForm({ nome: "", valorInicial: "", prazoMeses: "", cor: CATEGORY_COLORS[0] });
+    setForm({
+      nome: "", valorInicial: "", prazoMeses: "", cor: CATEGORY_COLORS[0],
+      credor: "", tipoCredor: "", taxaJurosMensal: "",
+    });
     setShowForm(false);
     toast.success("Dívida cadastrada — vamos quitar!");
   };
@@ -217,6 +233,42 @@ function DividasPage() {
                 inputMode="numeric"
               />
             </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Credor (banco, loja, pessoa)</Label>
+              <Input
+                value={form.credor}
+                onChange={(e) => setForm({ ...form, credor: e.target.value })}
+                placeholder="Ex.: Nubank"
+              />
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Tipo</Label>
+              <Select
+                value={form.tipoCredor}
+                onValueChange={(v) => setForm({ ...form, tipoCredor: v as TipoCredor })}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(TIPO_CREDOR_LABEL) as TipoCredor[]).map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {TIPO_CREDOR_LABEL[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs">Juros ao mês % (opcional)</Label>
+              <Input
+                value={form.taxaJurosMensal}
+                onChange={(e) => setForm({ ...form, taxaJurosMensal: e.target.value })}
+                placeholder="Ex.: 12,5"
+                className="num"
+                inputMode="decimal"
+              />
+            </div>
             <div className="md:col-span-3">
               <Label className="mb-1.5 block text-xs">Cor</Label>
               <ColorPicker value={form.cor} onChange={(c) => setForm({ ...form, cor: c })} />
@@ -270,7 +322,7 @@ function DividasPage() {
           {ordered.map((d) => {
             const pago = d.valorInicial - d.valorAtual;
             const progresso = d.valorInicial > 0 ? pago / d.valorInicial : 0;
-            const parcela = d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal;
+            const parcela = parcelaOf(d);
             const mesesPagos = new Set(
               d.lancamentos
                 .filter((l) => l.tipo === "pagamento" && l.dataLancamento.startsWith(String(state.ano)))
@@ -287,6 +339,10 @@ function DividasPage() {
                 : null;
             const isFocus = foco?.id === d.id;
             const isDone = d.valorAtual === 0;
+            // Teto legal do rotativo: juros não podem passar de 100% do valor original.
+            // Alerta quando a dívida de cartão já está perto (>=80%) desse teto.
+            const pctSobreInicial = d.valorInicial > 0 ? d.valorAtual / d.valorInicial : 0;
+            const pertoDoTetoRotativo = d.tipoCredor === "cartao" && pctSobreInicial >= 0.8 && !isDone;
 
             return (
               <div
@@ -322,7 +378,55 @@ function DividasPage() {
                           <Trophy className="size-3" /> Quitada
                         </span>
                       )}
+                      {d.aOrganizar && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400">
+                          A organizar
+                        </span>
+                      )}
+                      {d.negativada && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-destructive/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-destructive">
+                          Negativada
+                        </span>
+                      )}
+                      {d.emNegociacao && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-sky-600 dark:text-sky-400">
+                          Em negociação
+                        </span>
+                      )}
                     </div>
+
+                    {(d.credor || d.tipoCredor) && (
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {d.credor}
+                        {d.credor && d.tipoCredor ? " · " : ""}
+                        {d.tipoCredor ? TIPO_CREDOR_LABEL[d.tipoCredor] : ""}
+                        {d.taxaJurosMensal ? ` · ${d.taxaJurosMensal}% a.m.` : ""}
+                      </div>
+                    )}
+
+                    {pertoDoTetoRotativo && (
+                      <div className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/[0.06] px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+                        <TrendingUp className="mt-0.5 size-3 shrink-0" />
+                        <span>
+                          Essa dívida já está em {formatBRL(d.valorAtual)}, perto do teto legal de
+                          juros do rotativo (o cartão não pode cobrar mais que 100% do valor
+                          original). Vale negociar parcelamento com o banco.
+                        </span>
+                      </div>
+                    )}
+
+                    {d.emNegociacao && d.valorNegociado != null && (
+                      <div className="mt-2 flex items-start gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/[0.06] px-2.5 py-1.5 text-[11px] text-sky-700 dark:text-sky-400">
+                        <Sparkles className="mt-0.5 size-3 shrink-0" />
+                        <span>
+                          Acordo: quita por {formatBRL(d.valorNegociado)}
+                          {d.dataLimiteAcordo
+                            ? ` até ${new Date(d.dataLimiteAcordo + "T00:00:00").toLocaleDateString("pt-BR")}`
+                            : ""}
+                          . Atrasar pode reativar o valor cheio.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="mt-2 grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
                       <div>
@@ -386,6 +490,20 @@ function DividasPage() {
                       </span>
                     </div>
                   </div>
+                  <button
+                    onClick={() => setDetalhesDialog(d)}
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    title="Editar credor, tipo, juros e negociação"
+                  >
+                    Detalhes
+                  </button>
+                  <button
+                    onClick={() => setSnowflakeDialog(d)}
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                    title="Sobrou um trocado? Jogue direto nessa dívida, sem afetar a parcela do mês"
+                  >
+                    <Sparkles className="size-3.5" /> Extra
+                  </button>
                   <button
                     onClick={() => setLancamentoDialog({ debt: d, mode: "ajuste" })}
                     className="flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
@@ -466,6 +584,8 @@ function DividasPage() {
         </div>
       )}
 
+      <ComparadorEstrategia debts={state.snowball} />
+
       {lancamentoDialog && (
         <LancamentoDialog
           debt={lancamentoDialog.debt}
@@ -473,6 +593,18 @@ function DividasPage() {
           periodo={lancamentoDialog.periodo}
           onClose={() => setLancamentoDialog(null)}
         />
+      )}
+
+      {detalhesDialog && (
+        <DetalhesDialog
+          debt={detalhesDialog}
+          onUpdate={(patch) => updateSnowball(detalhesDialog.id, patch)}
+          onClose={() => setDetalhesDialog(null)}
+        />
+      )}
+
+      {snowflakeDialog && (
+        <SnowflakeDialog debt={snowflakeDialog} onClose={() => setSnowflakeDialog(null)} />
       )}
 
       {/* Explicação do método */}
@@ -506,7 +638,7 @@ function DividasPage() {
             com{" "}
             <span className="num">
               {formatBRL(
-                (foco.prazoMeses > 0 ? foco.valorInicial / foco.prazoMeses : 0) + parcelaLiberada,
+                (foco.prazoMeses && foco.prazoMeses > 0 ? foco.valorInicial / foco.prazoMeses : 0) + parcelaLiberada,
               )}
             </span>
             /mês.
@@ -514,6 +646,212 @@ function DividasPage() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+/**
+ * Pagamento avulso "Snowflake": dinheiro que sobrou e não tem ligação com a
+ * parcela do mês (troco, PIX extra, bônus) — joga tudo direto nesta dívida.
+ * Grava como um lançamento tipo "pagamento" comum (o saldo já reage certo),
+ * só marcado na observação como extra pra diferenciar visualmente do resto.
+ */
+function SnowflakeDialog({ debt, onClose }: { debt: SnowballDebt; onClose: () => void }) {
+  const { registrarLancamentoDivida } = useFinance();
+  const [valor, setValor] = useState("");
+  const [data, setData] = useState(new Date().toISOString().slice(0, 10));
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async () => {
+    const v = parseFloat(valor.replace(",", "."));
+    if (!v || v <= 0) {
+      toast.error("Informe um valor maior que zero.");
+      return;
+    }
+    setSaving(true);
+    await registrarLancamentoDivida({
+      dividaId: debt.id,
+      tipo: "pagamento",
+      valor: v,
+      data,
+      observacao: "Pagamento extra (Snowflake) — dinheiro avulso fora da parcela do mês",
+    });
+    setSaving(false);
+    toast.success("Pagamento extra registrado — saldo atualizado.");
+    onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-1.5">
+            <Sparkles className="size-4 text-primary" /> Pagamento extra — {debt.nome}
+          </DialogTitle>
+          <DialogDescription>
+            Sobrou um trocado? Joga direto aqui — não afeta a parcela combinada do mês, só
+            adianta a quitação.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-3">
+          <div>
+            <Label className="mb-1.5 block text-xs">Valor</Label>
+            <Input
+              autoFocus
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              placeholder="0,00"
+              className="num"
+              inputMode="decimal"
+            />
+          </div>
+          <div>
+            <Label className="mb-1.5 block text-xs">Data</Label>
+            <Input type="date" value={data} onChange={(e) => setData(e.target.value)} />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={handleSubmit} disabled={saving}>
+            {saving ? "Salvando…" : "Registrar"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Edita os dados de contexto da dívida: credor, tipo, juros, e situação de
+ * negociação/negativação — tudo que não muda o saldo, só o que orienta a
+ * decisão de priorização.
+ */
+function DetalhesDialog({
+  debt,
+  onUpdate,
+  onClose,
+}: {
+  debt: SnowballDebt;
+  onUpdate: (patch: Partial<SnowballDebt>) => void;
+  onClose: () => void;
+}) {
+  const [credor, setCredor] = useState(debt.credor ?? "");
+  const [tipoCredor, setTipoCredor] = useState<TipoCredor | "">(debt.tipoCredor ?? "");
+  const [taxaJurosMensal, setTaxaJurosMensal] = useState(
+    debt.taxaJurosMensal != null ? String(debt.taxaJurosMensal).replace(".", ",") : "",
+  );
+  const [negativada, setNegativada] = useState(debt.negativada ?? false);
+  const [emNegociacao, setEmNegociacao] = useState(debt.emNegociacao ?? false);
+  const [valorNegociado, setValorNegociado] = useState(
+    debt.valorNegociado != null ? String(debt.valorNegociado).replace(".", ",") : "",
+  );
+  const [dataLimiteAcordo, setDataLimiteAcordo] = useState(debt.dataLimiteAcordo ?? "");
+
+  const handleSave = () => {
+    onUpdate({
+      credor: credor.trim() || undefined,
+      tipoCredor: tipoCredor || undefined,
+      taxaJurosMensal: taxaJurosMensal ? parseFloat(taxaJurosMensal.replace(",", ".")) : undefined,
+      negativada,
+      emNegociacao,
+      valorNegociado: emNegociacao && valorNegociado ? parseFloat(valorNegociado.replace(",", ".")) : undefined,
+      dataLimiteAcordo: emNegociacao && dataLimiteAcordo ? dataLimiteAcordo : undefined,
+      aOrganizar: false,
+    });
+    toast.success("Detalhes atualizados.");
+    onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Detalhes — {debt.nome}</DialogTitle>
+          <DialogDescription>
+            Onde essa dívida está e como ela pesa — usado pra alertas e priorização.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-3">
+          <div>
+            <Label className="mb-1.5 block text-xs">Credor (banco, loja, pessoa)</Label>
+            <Input value={credor} onChange={(e) => setCredor(e.target.value)} placeholder="Ex.: Nubank" />
+          </div>
+          <div>
+            <Label className="mb-1.5 block text-xs">Tipo</Label>
+            <Select value={tipoCredor} onValueChange={(v) => setTipoCredor(v as TipoCredor)}>
+              <SelectTrigger>
+                <SelectValue placeholder="Selecione" />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(TIPO_CREDOR_LABEL) as TipoCredor[]).map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {TIPO_CREDOR_LABEL[t]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label className="mb-1.5 block text-xs">Juros ao mês % (opcional)</Label>
+            <Input
+              value={taxaJurosMensal}
+              onChange={(e) => setTaxaJurosMensal(e.target.value)}
+              placeholder="Ex.: 12,5"
+              className="num"
+              inputMode="decimal"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+            <Checkbox id="negativada" checked={negativada} onCheckedChange={(v) => setNegativada(!!v)} />
+            <Label htmlFor="negativada" className="text-xs font-normal">
+              Está negativada (CPF no Serasa/SPC)
+            </Label>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+            <Checkbox id="emNegociacao" checked={emNegociacao} onCheckedChange={(v) => setEmNegociacao(!!v)} />
+            <Label htmlFor="emNegociacao" className="text-xs font-normal">
+              Tenho um acordo/desconto negociado
+            </Label>
+          </div>
+
+          {emNegociacao && (
+            <div className="grid grid-cols-2 gap-3 rounded-md border border-sky-500/30 bg-sky-500/[0.04] p-3">
+              <div>
+                <Label className="mb-1.5 block text-xs">Valor do acordo (R$)</Label>
+                <Input
+                  value={valorNegociado}
+                  onChange={(e) => setValorNegociado(e.target.value)}
+                  placeholder="Ex.: 290,00"
+                  className="num"
+                  inputMode="decimal"
+                />
+              </div>
+              <div>
+                <Label className="mb-1.5 block text-xs">Prazo do acordo</Label>
+                <Input
+                  type="date"
+                  value={dataLimiteAcordo}
+                  onChange={(e) => setDataLimiteAcordo(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={handleSave}>Salvar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -535,7 +873,7 @@ function LancamentoDialog({
   onClose: () => void;
 }) {
   const { registrarLancamentoDivida, removerLancamentoDivida } = useFinance();
-  const parcela = debt.prazoMeses > 0 ? debt.valorInicial / debt.prazoMeses : debt.minMensal;
+  const parcela = parcelaOf(debt);
 
   const [tipo, setTipo] = useState<"pagamento" | "ajuste_aumento" | "ajuste_reducao">(
     mode === "pagamento" ? "pagamento" : "ajuste_aumento",

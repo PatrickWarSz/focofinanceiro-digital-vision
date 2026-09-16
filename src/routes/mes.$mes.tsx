@@ -559,9 +559,11 @@ function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
 }
 
 function DividasBlock({ mes }: { mes: MonthKey }) {
-  const { state, addDebt, updateDebt, removeDebt, registrarLancamentoDivida } = useFinance();
-  const md = state.meses[mes];
+  const { state, addSnowball, registrarLancamentoDivida } = useFinance();
   const periodo = periodoKey(state.ano, mes);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const [quickNome, setQuickNome] = useState("");
+  const [quickValor, setQuickValor] = useState("");
 
   // Quanto já foi pago desta dívida neste mês, somando o razão de lançamentos
   // (pode ser mais de um pagamento no mesmo mês — parcial + reforço, etc).
@@ -572,39 +574,90 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
 
   // Puxado automaticamente da Bola de Neve: toda dívida ainda em aberto,
   // ou que teve pagamento registrado neste mês (mesmo já quitada depois).
-  // Fonte única de verdade = state.snowball; nada aqui é digitado à mão.
+  // Fonte única de verdade = state.snowball — não existe mais dívida "avulsa".
   const snowballRows = state.snowball
     .filter((d) => d.valorAtual > 0 || pagoNoPeriodo(d) > 0)
     .sort((a, b) => a.valorAtual - b.valorAtual)
     .map((d) => ({
       debt: d,
-      parcela: d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal,
+      parcela: d.prazoMeses && d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : (d.minMensal ?? 0),
       pago: pagoNoPeriodo(d),
     }));
 
-  const totalLinhas = snowballRows.length + md.debts.length;
+  const totalLinhas = snowballRows.length;
+
+  const handleQuickAdd = () => {
+    const valor = parseFloat(quickValor.replace(",", "."));
+    if (!quickNome.trim() || !valor || valor <= 0) {
+      toast.error("Informe nome e valor aproximado da dívida.");
+      return;
+    }
+    addSnowball({
+      nome: quickNome.trim(),
+      valorInicial: valor,
+      valorAtual: valor,
+      prazoMeses: null,
+      minMensal: null,
+      aOrganizar: true,
+    });
+    setQuickNome("");
+    setQuickValor("");
+    setShowQuickAdd(false);
+    toast.success("Dívida registrada — complete os detalhes quando puder na Bola de Neve.");
+  };
 
   return (
     <Section
       title="Dívidas a pagar"
-      description="As da Bola de Neve entram sozinhas aqui — clique no valor pra marcar como pago. 'Avulsa' é só pra dívida fora do método."
+      description="Puxadas direto da Bola de Neve — clique no valor pra marcar como pago. Não sabe todos os detalhes ainda? Use o cadastro rápido."
       action={
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => addDebt(mes, { nome: "", estimado: 0, valorPago: 0 })}
-        >
-          <Plus className="size-3.5" /> Avulsa
+        <Button size="sm" variant="outline" onClick={() => setShowQuickAdd((v) => !v)}>
+          <Plus className="size-3.5" /> Cadastro rápido
         </Button>
       }
     >
+      {showQuickAdd && (
+        <div className="mb-3 flex flex-col gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/[0.03] p-3 sm:flex-row sm:items-end">
+          <div className="flex-1">
+            <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+              Nome da dívida
+            </div>
+            <Input
+              value={quickNome}
+              onChange={(e) => setQuickNome(e.target.value)}
+              placeholder="Ex.: Cartão que esqueci o nome"
+              className="h-9"
+            />
+          </div>
+          <div className="w-full sm:w-40">
+            <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+              Valor aproximado
+            </div>
+            <Input
+              value={quickValor}
+              onChange={(e) => setQuickValor(e.target.value)}
+              placeholder="0,00"
+              className="num h-9"
+              inputMode="decimal"
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" onClick={handleQuickAdd}>
+              Salvar
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setShowQuickAdd(false)}>
+              Cancelar
+            </Button>
+          </div>
+        </div>
+      )}
       {totalLinhas === 0 ? (
         <EmptyMsg>
           Sem dívidas neste mês.{" "}
           <Link to="/dividas" className="text-primary hover:underline">
             Cadastre na Bola de Neve
-          </Link>{" "}
-          ou adicione uma avulsa.
+          </Link>
+          .
         </EmptyMsg>
       ) : (
         <>
@@ -616,11 +669,19 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                   <div className="flex min-w-0 items-center gap-1.5">
                     <Snowflake className="size-3.5 shrink-0 text-primary" />
                     <span className="truncate text-sm font-medium text-foreground">{debt.nome}</span>
+                    {debt.aOrganizar && (
+                      <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                        A organizar
+                      </span>
+                    )}
                   </div>
                   <Link to="/dividas" className="shrink-0 text-muted-foreground hover:text-primary" title="Ver na Bola de Neve">
                     <ExternalLink className="size-3.5" />
                   </Link>
                 </div>
+                {debt.credor && (
+                  <div className="mt-0.5 truncate text-[11px] text-muted-foreground">{debt.credor}</div>
+                )}
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
                     Parcela: <MoneyText value={parcela} tone="muted" />
@@ -638,34 +699,6 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                       marcar pago
                     </button>
                   )}
-                </div>
-              </div>
-            ))}
-            {md.debts.map((d) => (
-              <div key={d.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={d.nome}
-                    onChange={(e) => updateDebt(mes, d.id, { nome: e.target.value })}
-                    className="h-8 flex-1 border-transparent bg-transparent px-1 text-sm font-medium shadow-none focus-visible:border-input focus-visible:bg-background"
-                    placeholder="Descrição (avulsa)"
-                  />
-                  <button
-                    onClick={() => removeDebt(mes, d.id)}
-                    className="shrink-0 rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-                <div className="mt-1.5 grid grid-cols-2 gap-2">
-                  <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Estimado</div>
-                    <NumberCell value={d.estimado} onChange={(n) => updateDebt(mes, d.id, { estimado: n })} />
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Pago</div>
-                    <NumberCell value={d.valorPago} onChange={(n) => updateDebt(mes, d.id, { valorPago: n })} />
-                  </div>
                 </div>
               </div>
             ))}
@@ -689,6 +722,14 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                       <div className="flex items-center gap-1.5 px-2 text-sm">
                         <Snowflake className="size-3.5 shrink-0 text-primary" />
                         <span className="truncate">{debt.nome}</span>
+                        {debt.credor && (
+                          <span className="shrink-0 truncate text-xs text-muted-foreground">· {debt.credor}</span>
+                        )}
+                        {debt.aOrganizar && (
+                          <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                            A organizar
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-1 py-1 text-right">
@@ -717,35 +758,6 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                       >
                         <ExternalLink className="mx-auto size-3.5" />
                       </Link>
-                    </td>
-                  </tr>
-                ))}
-                {md.debts.map((d) => (
-                  <tr key={d.id}>
-                    <td className="px-1 py-1">
-                      <Input
-                        value={d.nome}
-                        onChange={(e) => updateDebt(mes, d.id, { nome: e.target.value })}
-                        className="h-8 border-transparent bg-transparent text-sm shadow-none focus-visible:border-input focus-visible:bg-background"
-                        placeholder="Descrição (avulsa)"
-                      />
-                    </td>
-                    <td className="px-1 py-1">
-                      <NumberCell value={d.estimado} onChange={(n) => updateDebt(mes, d.id, { estimado: n })} />
-                    </td>
-                    <td className="px-1 py-1">
-                      <NumberCell
-                        value={d.valorPago}
-                        onChange={(n) => updateDebt(mes, d.id, { valorPago: n })}
-                      />
-                    </td>
-                    <td className="w-9 px-1">
-                      <button
-                        onClick={() => removeDebt(mes, d.id)}
-                        className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
                     </td>
                   </tr>
                 ))}

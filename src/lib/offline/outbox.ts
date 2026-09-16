@@ -14,7 +14,6 @@ import {
   cartoesApi,
   mesApi,
   transacoesApi,
-  dividasApi,
   contribuicoesApi,
   recorrenciasApi,
   metasApi,
@@ -32,7 +31,6 @@ const REGISTRY: Record<string, Namespace> = {
   cartoes: cartoesApi,
   mes: mesApi,
   transacoes: transacoesApi,
-  dividas: dividasApi,
   contribuicoes: contribuicoesApi,
   recorrencias: recorrenciasApi,
   metas: metasApi,
@@ -72,7 +70,6 @@ export const qCategorias = queued("categorias", categoriasApi);
 export const qCartoes = queued("cartoes", cartoesApi);
 export const qMes = queued("mes", mesApi);
 export const qTransacoes = queued("transacoes", transacoesApi);
-export const qDividas = queued("dividas", dividasApi);
 export const qContribuicoes = queued("contribuicoes", contribuicoesApi);
 export const qRecorrencias = queued("recorrencias", recorrenciasApi);
 export const qMetas = queued("metas", metasApi);

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { parcelaOf } from "./types";
 import type {
   Category,
   Card,
@@ -16,7 +17,6 @@ import type {
   MonthData,
   MonthKey,
   Transaction,
-  Debt,
   Contribution,
   Recurrence,
   Goal,
@@ -40,7 +40,6 @@ import {
   qCartoes as cartoesApi,
   qMes as mesApi,
   qTransacoes as transacoesApi,
-  qDividas as dividasApi,
   qContribuicoes as contribuicoesApi,
   qRecorrencias as recorrenciasApi,
   qMetas as metasApi,
@@ -94,7 +93,6 @@ function emptyMonth(): MonthData {
     essenciais: [],
     naoEssenciais: [],
     invoices: [],
-    debts: [],
     contributions: [],
     transactions: [],
     notas: "",
@@ -216,11 +214,6 @@ interface Ctx {
   addTransaction: (mes: MonthKey, t: Omit<Transaction, "id">) => void;
   updateTransaction: (mes: MonthKey, id: string, patch: Partial<Transaction>) => void;
   removeTransaction: (mes: MonthKey, id: string) => void;
-
-  // Dívidas
-  addDebt: (mes: MonthKey, d: Omit<Debt, "id">) => void;
-  updateDebt: (mes: MonthKey, id: string, patch: Partial<Debt>) => void;
-  removeDebt: (mes: MonthKey, id: string) => void;
 
   // Contribuições
   addContribution: (mes: MonthKey, c: Omit<Contribution, "id">) => void;
@@ -652,47 +645,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         sync(dividaLancamentosApi.reverterPorTransacao(id), "removeTransaction.snowball");
       },
 
-      // ---------------- Dívidas ----------------
-      addDebt: (mes, d) => {
-        const id = crypto.randomUUID();
-        _setState((s) => {
-          const md = s.meses[mes];
-          return {
-            ...s,
-            meses: { ...s.meses, [mes]: { ...md, debts: [...md.debts, { ...d, id }] } },
-          };
-        });
-        sync(dividasApi.insert(id, state.ano, mes, d), "addDebt");
-      },
-      updateDebt: (mes, id, patch) => {
-        _setState((s) => {
-          const md = s.meses[mes];
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: { ...md, debts: md.debts.map((d) => (d.id === id ? { ...d, ...patch } : d)) },
-            },
-          };
-        });
-        const dbPatch: Record<string, unknown> = {};
-        if (patch.nome !== undefined) dbPatch.nome = patch.nome;
-        if (patch.data !== undefined) dbPatch.data = patch.data;
-        if (patch.estimado !== undefined) dbPatch.estimado = patch.estimado;
-        if (patch.valorPago !== undefined) dbPatch.valor_pago = patch.valorPago;
-        sync(dividasApi.update(id, dbPatch), "updateDebt");
-      },
-      removeDebt: (mes, id) => {
-        _setState((s) => {
-          const md = s.meses[mes];
-          return {
-            ...s,
-            meses: { ...s.meses, [mes]: { ...md, debts: md.debts.filter((d) => d.id !== id) } },
-          };
-        });
-        sync(dividasApi.remove(id), "removeDebt");
-      },
-
       // ---------------- Contribuições ----------------
       addContribution: (mes, c) => {
         const id = crypto.randomUUID();
@@ -881,6 +833,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (patch.dataInicio !== undefined) dbPatch.data_inicio = patch.dataInicio;
         if (patch.cor !== undefined) dbPatch.cor = patch.cor;
         if (patch.notas !== undefined) dbPatch.notas = patch.notas;
+        if (patch.credor !== undefined) dbPatch.credor = patch.credor;
+        if (patch.tipoCredor !== undefined) dbPatch.tipo_credor = patch.tipoCredor;
+        if (patch.taxaJurosMensal !== undefined) dbPatch.taxa_juros_mensal = patch.taxaJurosMensal;
+        if (patch.negativada !== undefined) dbPatch.negativada = patch.negativada;
+        if (patch.emNegociacao !== undefined) dbPatch.em_negociacao = patch.emNegociacao;
+        if (patch.valorNegociado !== undefined) dbPatch.valor_negociado = patch.valorNegociado;
+        if (patch.dataLimiteAcordo !== undefined) dbPatch.data_limite_acordo = patch.dataLimiteAcordo;
+        if (patch.aOrganizar !== undefined) dbPatch.a_organizar = patch.aOrganizar;
         sync(snowballApi.update(id, dbPatch), "updateSnowball");
       },
       removeSnowball: (id) => {
@@ -1003,8 +963,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 );
               for (const t of md.transactions)
                 sync(transacoesApi.insert(t.id, mes, parsed.ano, t), "importJSON.transacao");
-              for (const d of md.debts)
-                sync(dividasApi.insert(d.id, parsed.ano, mes, d), "importJSON.divida");
               for (const c of md.contributions)
                 sync(contribuicoesApi.insert(c.id, parsed.ano, mes, c), "importJSON.contribuicao");
               if (md.notas) sync(mesApi.setNotas(parsed.ano, mes, md.notas), "importJSON.notas");
@@ -1054,17 +1012,15 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
   const naoEssEstimado = md.naoEssenciais.reduce((a, b) => a + (b.estimado || 0), 0);
-  const dividasEstimado =
-    md.debts.reduce((a, b) => a + (b.estimado || 0), 0) +
-    state.snowball
-      .filter(
-        (d) =>
-          d.valorAtual > 0 ||
-          d.lancamentos.some(
-            (l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo,
-          ),
-      )
-      .reduce((a, d) => a + (d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal), 0);
+  const dividasEstimado = state.snowball
+    .filter(
+      (d) =>
+        d.valorAtual > 0 ||
+        d.lancamentos.some(
+          (l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo,
+        ),
+    )
+    .reduce((a, d) => a + parcelaOf(d), 0);
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
   const txByCat: Record<string, number> = {};
@@ -1092,9 +1048,7 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const realPorCategoria = (id: string) => txByCat[id] || 0;
 
   const faturaPaga = md.invoices.reduce((a, b) => a + (b.valorPago || 0), 0);
-  const dividasPagas =
-    md.debts.reduce((a, b) => a + (b.valorPago || 0), 0) +
-    lancamentosPagamentoDoMes.reduce((a, l) => a + l.valor, 0);
+  const dividasPagas = lancamentosPagamentoDoMes.reduce((a, l) => a + l.valor, 0);
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
   const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {

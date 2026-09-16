@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useFinance } from "@/lib/finance/store";
-import { MONTHS } from "@/lib/finance/types";
+import { MONTHS, parcelaOf } from "@/lib/finance/types";
 import { formatBRL, uid } from "@/lib/finance/format";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -86,7 +86,7 @@ function CalendarioPage() {
       const dia = d.dataInicio
         ? Math.min(Math.max(new Date(d.dataInicio).getDate(), 1), daysInMonth)
         : 10;
-      const parcela = d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : d.minMensal;
+      const parcela = parcelaOf(d);
       out.push({
         id: `snow-${d.id}`,
         source: "snowball",
@@ -121,7 +121,7 @@ function CalendarioPage() {
     if (b.source === "snowball") {
       const debt = state.snowball.find((d) => d.id === b.sourceId);
       if (!debt) return;
-      const parcela = debt.prazoMeses > 0 ? debt.valorInicial / debt.prazoMeses : debt.minMensal;
+      const parcela = parcelaOf(debt);
       registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` });
     } else {
       setState((s) => {

@@ -104,7 +104,6 @@ function emptyMonth(): MonthData {
     essenciais: [],
     naoEssenciais: [],
     invoices: [],
-    debts: [],
     contributions: [],
     transactions: [],
     notas: "",
@@ -119,7 +118,6 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     estimativas,
     transacoes,
     faturas,
-    dividas,
     contribuicoes,
     recorrencias,
     metas,
@@ -133,7 +131,6 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     supabase.from("finan_estimativas").select("*").eq("ano", ano),
     supabase.from("finan_transacoes").select("*").eq("ano", ano).order("data", { ascending: false }),
     supabase.from("finan_faturas_cartao").select("*").eq("ano", ano),
-    supabase.from("finan_dividas_mes").select("*").eq("ano", ano),
     supabase.from("finan_contribuicoes").select("*").eq("ano", ano),
     supabase.from("finan_recorrencias").select("*").order("criado_em"),
     supabase.from("finan_metas").select("*").eq("ativo", true).order("criado_em"),
@@ -145,7 +142,7 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
 
   for (const [label, res] of Object.entries({
     categorias, cartoes, faturaInicial, estimativas, transacoes,
-    faturas, dividas, contribuicoes, recorrencias, metas, snowball, dividasLancamentos, notas,
+    faturas, contribuicoes, recorrencias, metas, snowball, dividasLancamentos, notas,
   })) {
     if ((res as any).error) console.error(`[finance/api] loadFinanceState:${label}`, (res as any).error);
   }
@@ -161,13 +158,6 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
   for (const row of faturas.data ?? []) {
     const mes = numberToMonthKey(row.mes);
     meses[mes].invoices.push({ cardId: row.card_id, valorPago: Number(row.valor_pago) });
-  }
-  for (const row of dividas.data ?? []) {
-    const mes = numberToMonthKey(row.mes);
-    meses[mes].debts.push({
-      id: row.id, nome: row.nome, data: row.data ?? undefined,
-      estimado: Number(row.estimado), valorPago: Number(row.valor_pago),
-    });
   }
   for (const row of contribuicoes.data ?? []) {
     const mes = numberToMonthKey(row.mes);
@@ -217,7 +207,8 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     })),
     snowball: (snowball.data ?? []).map((d) => ({
       id: d.id, nome: d.nome, valorInicial: Number(d.valor_inicial), valorAtual: Number(d.valor_atual),
-      prazoMeses: d.prazo_meses, minMensal: Number(d.min_mensal), dataInicio: d.data_inicio ?? undefined,
+      prazoMeses: d.prazo_meses ?? null, minMensal: d.min_mensal != null ? Number(d.min_mensal) : null,
+      dataInicio: d.data_inicio ?? undefined,
       lancamentos: (dividasLancamentos.data ?? [])
         .filter((l) => l.divida_id === d.id)
         .map((l) => ({
@@ -227,6 +218,11 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
           transacaoId: l.transacao_id ?? undefined, criadoEm: l.criado_em,
         })),
       pagamentos: d.pagamentos ?? {}, cor: d.cor ?? undefined, notas: d.notas ?? undefined,
+      credor: d.credor ?? undefined, tipoCredor: d.tipo_credor ?? undefined,
+      taxaJurosMensal: d.taxa_juros_mensal != null ? Number(d.taxa_juros_mensal) : undefined,
+      negativada: d.negativada ?? false, emNegociacao: d.em_negociacao ?? false,
+      valorNegociado: d.valor_negociado != null ? Number(d.valor_negociado) : undefined,
+      dataLimiteAcordo: d.data_limite_acordo ?? undefined, aOrganizar: d.a_organizar ?? false,
     })),
   };
 }
@@ -324,17 +320,6 @@ export const transacoesApi = {
 // ============================================================================
 // Dívidas do mês
 // ============================================================================
-export const dividasApi = {
-  insert: (id: string, ano: number, mes: MonthKey, d: { nome: string; data?: string; estimado: number; valorPago: number }) =>
-    supabase.from("finan_dividas_mes").insert({
-      id, ano, mes: monthKeyToNumber(mes), nome: d.nome, data: d.data ?? null,
-      estimado: d.estimado, valor_pago: d.valorPago,
-    }),
-  update: (id: string, patch: Record<string, unknown>) =>
-    supabase.from("finan_dividas_mes").update(patch).eq("id", id),
-  remove: (id: string) => supabase.from("finan_dividas_mes").delete().eq("id", id),
-};
-
 // ============================================================================
 // Contribuições
 // ============================================================================
@@ -399,13 +384,21 @@ export const metasApi = {
 // ============================================================================
 export const snowballApi = {
   insert: (id: string, d: {
-    nome: string; valorInicial: number; valorAtual: number; prazoMeses: number;
-    minMensal: number; dataInicio?: string; cor?: string; notas?: string;
+    nome: string; valorInicial: number; valorAtual: number; prazoMeses: number | null;
+    minMensal: number | null; dataInicio?: string; cor?: string; notas?: string;
+    credor?: string; tipoCredor?: string; taxaJurosMensal?: number;
+    negativada?: boolean; emNegociacao?: boolean; valorNegociado?: number;
+    dataLimiteAcordo?: string; aOrganizar?: boolean;
   }) =>
     supabase.from("finan_snowball_debts").insert({
       id, nome: d.nome, valor_inicial: d.valorInicial, valor_atual: d.valorAtual,
       prazo_meses: d.prazoMeses, min_mensal: d.minMensal, data_inicio: d.dataInicio ?? null,
       cor: d.cor ?? null, notas: d.notas ?? null,
+      credor: d.credor ?? null, tipo_credor: d.tipoCredor ?? null,
+      taxa_juros_mensal: d.taxaJurosMensal ?? null,
+      negativada: d.negativada ?? false, em_negociacao: d.emNegociacao ?? false,
+      valor_negociado: d.valorNegociado ?? null, data_limite_acordo: d.dataLimiteAcordo ?? null,
+      a_organizar: d.aOrganizar ?? false,
     }),
   update: (id: string, patch: Record<string, unknown>) =>
     supabase.from("finan_snowball_debts").update(patch).eq("id", id),
@@ -540,7 +533,7 @@ export const coachMemoriaApi = {
 // ============================================================================
 export async function resetAllCloud(): Promise<void> {
   const tables = [
-    "finan_transacoes", "finan_estimativas", "finan_faturas_cartao", "finan_dividas_mes",
+    "finan_transacoes", "finan_estimativas", "finan_faturas_cartao",
     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
     "finan_cartoes", "finan_categorias", "finan_coach_memoria",

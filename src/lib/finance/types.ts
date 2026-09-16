@@ -152,14 +152,6 @@ export interface CardInvoice {
   valorPago: number;
 }
 
-export interface Debt {
-  id: string;
-  nome: string;
-  data?: string;
-  estimado: number;
-  valorPago: number;
-}
-
 export interface Contribution {
   id: string;
   categoriaId: string;
@@ -220,7 +212,6 @@ export interface MonthData {
   essenciais: EstimateRow[];
   naoEssenciais: EstimateRow[];
   invoices: CardInvoice[];
-  debts: Debt[];
   contributions: Contribution[];
   transactions: Transaction[];
   notas?: string;
@@ -260,15 +251,26 @@ export interface DividaLancamento {
  * O saldo (valorAtual) é derivado do livro-razão de lançamentos, não editado
  * diretamente pelo cliente.
  */
+export type TipoCredor = "cartao" | "emprestimo" | "financiamento" | "pessoa" | "loja";
+
+export const TIPO_CREDOR_LABEL: Record<TipoCredor, string> = {
+  cartao: "Cartão de crédito",
+  emprestimo: "Empréstimo",
+  financiamento: "Financiamento",
+  pessoa: "Pessoa física",
+  loja: "Loja / crediário",
+};
+
 export interface SnowballDebt {
   id: string;
   nome: string;
   valorInicial: number;
   valorAtual: number;
-  /** Prazo total em meses (referência da planilha: "por quantos meses vai pagar"). */
-  prazoMeses: number;
+  /** Prazo total em meses (referência da planilha: "por quantos meses vai pagar").
+   * Pode ficar vazio no cadastro rápido — ver `aOrganizar`. */
+  prazoMeses: number | null;
   /** Parcela mínima mensal (fallback quando não há prazo). */
-  minMensal: number;
+  minMensal: number | null;
   dataInicio?: string; // ISO yyyy-mm-dd
   /** Histórico de pagamentos e ajustes — fonte da verdade do saldo. */
   lancamentos: DividaLancamento[];
@@ -277,6 +279,32 @@ export interface SnowballDebt {
   pagamentos: Record<string, number>;
   cor?: string;
   notas?: string;
+
+  /** Banco, loja ou pessoa a quem se deve — ex.: "Nubank", "Zé (pessoa física)". */
+  credor?: string;
+  tipoCredor?: TipoCredor;
+  /** Juros ao mês (%), opcional — habilita o comparador de estratégia (avalanche). */
+  taxaJurosMensal?: number;
+  /** Está no CPF negativado (Serasa/SPC). */
+  negativada?: boolean;
+  /** Há um acordo em andamento (desconto tipo Serasa Limpa Nome). */
+  emNegociacao?: boolean;
+  /** Valor combinado no acordo, quando menor que valorAtual. */
+  valorNegociado?: number;
+  /** Prazo pra não perder o desconto do acordo. */
+  dataLimiteAcordo?: string; // ISO yyyy-mm-dd
+  /** Cadastro rápido: só nome+valor foram informados, resto pendente. */
+  aOrganizar?: boolean;
+}
+
+/**
+ * Parcela mensal de uma dívida da Bola de Neve: valorInicial/prazoMeses quando
+ * há prazo definido, senão cai pra minMensal, senão 0 (dívida "a organizar"
+ * sem nenhuma referência de valor mensal ainda).
+ */
+export function parcelaOf(d: Pick<SnowballDebt, "valorInicial" | "prazoMeses" | "minMensal">): number {
+  if (d.prazoMeses && d.prazoMeses > 0) return d.valorInicial / d.prazoMeses;
+  return d.minMensal ?? 0;
 }
 
 

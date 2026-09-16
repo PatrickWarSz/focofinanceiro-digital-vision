@@ -3,8 +3,8 @@
  * Não dependem de estado externo além dos parâmetros.
  */
 
-import type { FinanceState, MonthKey } from "./types";
-import { MONTHS } from "./types";
+import type { FinanceState, MonthKey, SnowballDebt } from "./types";
+import { MONTHS, parcelaOf } from "./types";
 import { monthSummary } from "./store";
 
 // ============= Juros compostos =============
@@ -333,6 +333,88 @@ export function projetar12Meses(state: FinanceState): PontoProjecao[] {
   return pontos;
 }
 
+// ============= Comparador de estratégia: Bola de Neve vs Avalanche =============
+
+export type EstrategiaOrdenacao = "snowball" | "avalanche";
+
+export interface SimulacaoResultado {
+  meses: number;
+  jurosTotalPago: number;
+  /** Ordem em que cada dívida é quitada (id + em qual mês). */
+  ordemQuitacao: { id: string; nome: string; mesQuitacao: number }[];
+}
+
+/**
+ * Simula mês a mês a quitação de um conjunto de dívidas, pagando o mínimo de
+ * cada uma e direcionando todo o excedente do aporte mensal pra UMA dívida
+ * por vez — a "prioritária" segundo a estratégia escolhida:
+ *   snowball  = menor valor atual primeiro (o que já está implementado no app)
+ *   avalanche = maior taxa de juros mensal primeiro (economiza mais em juros)
+ * Dívidas sem taxa de juros informada são tratadas como 0% pro cálculo de
+ * avalanche (não distorce a simulação, só não ganham prioridade por juros).
+ * Simulação para em 600 meses (50 anos) como proteção contra loop infinito
+ * caso o aporte não cubra nem os mínimos.
+ */
+export function simularEstrategia(
+  debts: Pick<SnowballDebt, "id" | "nome" | "valorAtual" | "taxaJurosMensal" | "prazoMeses" | "minMensal" | "valorInicial">[],
+  aporteMensalTotal: number,
+  estrategia: EstrategiaOrdenacao,
+): SimulacaoResultado {
+  type Linha = { id: string; nome: string; saldo: number; jurosMensal: number; minimo: number };
+  let linhas: Linha[] = debts
+    .filter((d) => d.valorAtual > 0)
+    .map((d) => ({
+      id: d.id,
+      nome: d.nome,
+      saldo: d.valorAtual,
+      jurosMensal: (d.taxaJurosMensal ?? 0) / 100,
+      minimo: Math.min(parcelaOf(d), d.valorAtual),
+    }));
+
+  const ordemQuitacao: SimulacaoResultado["ordemQuitacao"] = [];
+  let jurosTotalPago = 0;
+  let mes = 0;
+
+  while (linhas.length > 0 && mes < 600) {
+    mes += 1;
+    // Juros do mês incide sobre o saldo de cada dívida antes do pagamento.
+    for (const l of linhas) {
+      const juros = l.saldo * l.jurosMensal;
+      jurosTotalPago += juros;
+      l.saldo += juros;
+    }
+
+    let disponivel = aporteMensalTotal;
+    // Paga o mínimo de todas primeiro.
+    for (const l of linhas) {
+      const pago = Math.min(l.minimo, l.saldo, disponivel);
+      l.saldo -= pago;
+      disponivel -= pago;
+    }
+    // Excedente vai inteiro pra prioritária da estratégia.
+    if (disponivel > 0) {
+      const ordenadas = [...linhas].sort((a, b) =>
+        estrategia === "snowball" ? a.saldo - b.saldo : b.jurosMensal - a.jurosMensal,
+      );
+      for (const l of ordenadas) {
+        if (disponivel <= 0) break;
+        const pago = Math.min(l.saldo, disponivel);
+        l.saldo -= pago;
+        disponivel -= pago;
+      }
+    }
+
+    const quitadasAgora = linhas.filter((l) => l.saldo <= 0.01);
+    for (const l of quitadasAgora) ordemQuitacao.push({ id: l.id, nome: l.nome, mesQuitacao: mes });
+    linhas = linhas.filter((l) => l.saldo > 0.01);
+
+    // Aporte não cobre nem os mínimos — nunca vai zerar, para aqui.
+    if (disponivel < 0 && quitadasAgora.length === 0 && mes > 1) break;
+  }
+
+  return { meses: mes, jurosTotalPago, ordemQuitacao };
+}
+
 // ============= Custo essencial mensal (pra reserva) =============
 
 /** Soma o estimado de essenciais no mês, ou média se mês vazio. */
@@ -344,3 +426,4 @@ export function custoEssencialMensal(state: FinanceState, mes: MonthKey): number
   if (!meses.length) return 0;
   return meses.reduce((a, b) => a + b, 0) / meses.length;
 }
+
