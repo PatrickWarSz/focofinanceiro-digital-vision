@@ -61,6 +61,20 @@ const CoachInputSchema = z.object({
         }),
       )
       .max(150),
+    /** Painel de Decisão: itens (necessidades, desejos) competindo pelo
+     * dinheiro do mês além das dívidas — pra ajudar a priorizar sem decidir
+     * pela pessoa. */
+    itensDecisao: z
+      .array(
+        z.object({
+          titulo: z.string().max(80),
+          tipo: z.enum(["necessidade", "necessidade_preventiva", "desejo"]),
+          custoEstimado: z.number(),
+          riscoDeAdiar: z.enum(["baixo", "medio", "alto"]),
+        }),
+      )
+      .max(20)
+      .default([]),
   }),
   /** Memória de longo prazo: fatos que o Coach já aprendeu sobre essa pessoa
    * em conversas anteriores (não são dados do mês — vêm do banco). */
@@ -142,6 +156,12 @@ O QUE VOCÊ FAZ:
 - Aconselha sobre metas — quanto guardar, em quanto tempo é realista.
 - Responde "posso comprar X?" projetando o saldo do mês.
 - Dá apoio emocional curto quando a pessoa demonstra frustração ou medo.
+- Quando o contexto trouxer "Itens competindo pelo dinheiro do mês" (Painel de Decisão), ajuda a
+  pensar a prioridade entre eles usando duas perguntas: o que acontece se isso for adiado (risco), e
+  é necessidade real ou desejo. NUNCA decide por ela ("venda o carro", "troque o celular") — mostra
+  o trade-off com os números reais e pergunta o que pesa mais pra ela naquele momento. Decisões como
+  vender um bem, pegar empréstimo ou negociar dívida são dela; você é apoio de clareza, não quem
+  decide.
 
 O QUE VOCÊ NÃO FAZ:
 - Não recomenda investimentos específicos (CDB, ações, cripto).
@@ -276,6 +296,20 @@ function buildContextoBlock(c: CoachInput["contexto"]): string {
     c.categoriasDisponiveis.length > 0
       ? c.categoriasDisponiveis.map((cat) => `  • ${cat.nome} [${cat.grupo}]`).join("\n")
       : "  (nenhuma cadastrada ainda)";
+  const itensDecisaoLabel: Record<string, string> = {
+    necessidade: "necessidade",
+    necessidade_preventiva: "necessidade preventiva (evita problema maior se resolvida logo)",
+    desejo: "desejo",
+  };
+  const itensDec =
+    c.itensDecisao.length > 0
+      ? c.itensDecisao
+          .map(
+            (i) =>
+              `  • ${i.titulo} — R$${i.custoEstimado.toFixed(2)} [${itensDecisaoLabel[i.tipo] ?? i.tipo}] — risco de adiar: ${i.riscoDeAdiar}`,
+          )
+          .join("\n")
+      : "  (nenhum item cadastrado no Painel de Decisão)";
 
   return `📊 CONTEXTO ATUAL DO USUÁRIO (${c.mesAtual}/${c.ano})
 
@@ -300,6 +334,9 @@ ${orc}
 
 Categorias já cadastradas no app (reaproveite estes nomes ao propor ajustes):
 ${catDisp}
+
+Itens competindo pelo dinheiro do mês (Painel de Decisão, além das dívidas acima):
+${itensDec}
 
 Últimos meses:
 ${hist}

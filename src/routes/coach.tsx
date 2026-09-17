@@ -4,8 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/ui-extra/Section";
 import { useFinance, monthSummary } from "@/lib/finance/store";
-import { MONTHS, type MonthKey, type CoachMemoria } from "@/lib/finance/types";
-import { coachMemoriaApi } from "@/lib/finance/api";
+import { MONTHS, parcelaOf, type MonthKey, type CoachMemoria, type ItemDecisao } from "@/lib/finance/types";
+import { coachMemoriaApi, itensDecisaoApi } from "@/lib/finance/api";
 import { chatWithCoach, type AjusteOrcamento, type AjusteMeta, type AjusteDivida } from "@/lib/coach.functions";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -115,12 +115,14 @@ function CoachPage() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [memorias, setMemorias] = useState<CoachMemoria[]>([]);
+  const [itensDecisao, setItensDecisao] = useState<ItemDecisao[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const mesAtual: MonthKey = MONTHS[new Date().getMonth()].key;
 
   useEffect(() => {
     setMessages(loadMessages());
     coachMemoriaApi.listar().then(setMemorias);
+    itensDecisaoApi.listar().then((data) => setItensDecisao(data.filter((i) => !i.resolvido)));
   }, []);
 
   /**
@@ -233,7 +235,7 @@ function CoachPage() {
         .filter((d) => d.valorAtual > 0)
         .sort((a, b) => a.valorAtual - b.valorAtual)
         .slice(0, 10)
-        .map((d) => ({ nome: d.nome, valorAtual: d.valorAtual, minMensal: d.minMensal })),
+        .map((d) => ({ nome: d.nome, valorAtual: d.valorAtual, minMensal: parcelaOf(d) })),
       metas: state.metas.slice(0, 8).map((g) => ({
         nome: g.nome,
         alvo: g.alvo,
@@ -258,6 +260,12 @@ function CoachPage() {
           grupo: bucket,
           estimado: r.estimado,
         })),
+      itensDecisao: itensDecisao.slice(0, 20).map((i) => ({
+        titulo: i.titulo,
+        tipo: i.tipo,
+        custoEstimado: i.custoEstimado,
+        riscoDeAdiar: i.riscoDeAdiar,
+      })),
     };
   };
 

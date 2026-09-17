@@ -1,5 +1,5 @@
 import { supabase as supabaseClient } from "@/lib/supabase";
-import { MONTHS, type MonthKey, type FinanceState, type MonthData, type CoachMemoria } from "./types";
+import { MONTHS, type MonthKey, type FinanceState, type MonthData, type CoachMemoria, type ItemDecisao } from "./types";
 import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
 
 // Mesmo padrão de guard usado no UserMenu.tsx: se as env vars faltarem, falha
@@ -529,6 +529,66 @@ export const coachMemoriaApi = {
 };
 
 // ============================================================================
+// Painel de Decisão (Fase 5) — itens que competem pelo dinheiro do mês
+// ============================================================================
+interface ItemDecisaoRow {
+  id: string;
+  titulo: string;
+  tipo: string;
+  custo_estimado: number | string;
+  risco_de_adiar: string;
+  divida_id: string | null;
+  notas: string | null;
+  resolvido: boolean;
+  resolvido_em: string | null;
+  criado_em: string;
+  atualizado_em: string;
+}
+
+function rowToItemDecisao(row: ItemDecisaoRow): ItemDecisao {
+  return {
+    id: row.id,
+    titulo: row.titulo,
+    tipo: row.tipo as ItemDecisao["tipo"],
+    custoEstimado: Number(row.custo_estimado),
+    riscoDeAdiar: row.risco_de_adiar as ItemDecisao["riscoDeAdiar"],
+    dividaId: row.divida_id ?? undefined,
+    notas: row.notas ?? undefined,
+    resolvido: row.resolvido,
+    resolvidoEm: row.resolvido_em ?? undefined,
+    criadoEm: row.criado_em,
+    atualizadoEm: row.atualizado_em,
+  };
+}
+
+export const itensDecisaoApi = {
+  listar: async (): Promise<ItemDecisao[]> => {
+    const { data, error } = await supabase
+      .from("finan_itens_decisao")
+      .select("*")
+      .order("resolvido", { ascending: true })
+      .order("criado_em", { ascending: false });
+    if (error) {
+      console.error("[finance/api] itensDecisaoApi.listar", error);
+      return [];
+    }
+    return (data ?? []).map(rowToItemDecisao);
+  },
+  inserir: (id: string, item: {
+    titulo: string; tipo: string; custoEstimado: number; riscoDeAdiar: string;
+    dividaId?: string; notas?: string;
+  }) =>
+    supabase.from("finan_itens_decisao").insert({
+      id, titulo: item.titulo, tipo: item.tipo, custo_estimado: item.custoEstimado,
+      risco_de_adiar: item.riscoDeAdiar, divida_id: item.dividaId ?? null,
+      notas: item.notas ?? null,
+    }),
+  update: (id: string, patch: Record<string, unknown>) =>
+    supabase.from("finan_itens_decisao").update(patch).eq("id", id),
+  remover: (id: string) => supabase.from("finan_itens_decisao").delete().eq("id", id),
+};
+
+// ============================================================================
 // Reset total (perigoso — usado só em Configurações, com confirmação na UI)
 // ============================================================================
 export async function resetAllCloud(): Promise<void> {
@@ -536,7 +596,7 @@ export async function resetAllCloud(): Promise<void> {
     "finan_transacoes", "finan_estimativas", "finan_faturas_cartao",
     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
-    "finan_cartoes", "finan_categorias", "finan_coach_memoria",
+    "finan_cartoes", "finan_categorias", "finan_coach_memoria", "finan_itens_decisao",
   ];
   for (const t of tables) {
     // RLS já restringe ao workspace do usuário logado.

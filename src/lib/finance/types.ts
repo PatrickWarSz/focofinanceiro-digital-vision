@@ -41,6 +41,42 @@ export interface CoachMemoria {
   atualizadoEm: string;
 }
 
+/**
+ * Painel de Decisão: itens que competem pelo dinheiro do mês — necessidades,
+ * necessidades preventivas (evitam um problema maior se resolvidas logo, ex.:
+ * manutenção de carro) e desejos. Ajuda a decidir prioridade sem o app decidir
+ * pela pessoa: mostra custo + risco de adiar lado a lado.
+ */
+export type TipoItemDecisao = "necessidade" | "necessidade_preventiva" | "desejo";
+export type RiscoDeAdiar = "baixo" | "medio" | "alto";
+
+export const TIPO_ITEM_DECISAO_LABEL: Record<TipoItemDecisao, string> = {
+  necessidade: "Necessidade",
+  necessidade_preventiva: "Necessidade preventiva",
+  desejo: "Desejo",
+};
+
+export const RISCO_DE_ADIAR_LABEL: Record<RiscoDeAdiar, string> = {
+  baixo: "Baixo",
+  medio: "Médio",
+  alto: "Alto",
+};
+
+export interface ItemDecisao {
+  id: string;
+  titulo: string;
+  tipo: TipoItemDecisao;
+  custoEstimado: number;
+  riscoDeAdiar: RiscoDeAdiar;
+  /** Liga este item a uma dívida específica da Bola de Neve, se fizer sentido. */
+  dividaId?: string;
+  notas?: string;
+  resolvido: boolean;
+  resolvidoEm?: string;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
 /** Paleta de cores para categorias (pré-definida). */
 export const CATEGORY_COLORS = [
   "#2563EB", // azul

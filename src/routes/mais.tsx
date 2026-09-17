@@ -8,6 +8,7 @@ import {
   Snowflake,
   Settings,
   ChevronRight,
+  Scale,
 } from "lucide-react";
 
 
@@ -30,6 +31,7 @@ const PLANEJAMENTO: {
   { to: "/calendario", icon: CalendarCheck, title: "Calendário", description: "Contas e vencimentos do mês." },
   { to: "/metas", icon: Target, title: "Metas", description: "Objetivos e aportes mensais." },
   { to: "/dividas", icon: Snowflake, title: "Bola de Neve", description: "Estratégia de quitação de dívidas." },
+  { to: "/painel-decisao", icon: Scale, title: "Painel de Decisão", description: "Dívida vs. necessidade vs. desejo — o que priorizar quando o dinheiro não dá pra tudo." },
 
 ];
 
