@@ -274,6 +274,29 @@ export const cartoesApi = {
 // ============================================================================
 // Mês: estimativas, fatura paga, notas
 // ============================================================================
+export async function loadMonthEstimates(
+  ano: number,
+  mes: MonthKey,
+): Promise<Pick<MonthData, "entradas" | "essenciais" | "naoEssenciais">> {
+  const { data, error } = await supabase
+    .from("finan_estimativas")
+    .select("grupo, categoria_id, estimado")
+    .eq("ano", ano)
+    .eq("mes", monthKeyToNumber(mes));
+  if (error) throw error;
+
+  const estimates: Pick<MonthData, "entradas" | "essenciais" | "naoEssenciais"> = {
+    entradas: [],
+    essenciais: [],
+    naoEssenciais: [],
+  };
+  for (const row of data ?? []) {
+    const grupo = row.grupo as "entradas" | "essenciais" | "naoEssenciais";
+    estimates[grupo].push({ categoriaId: row.categoria_id, estimado: Number(row.estimado) });
+  }
+  return estimates;
+}
+
 export const mesApi = {
   setEstimado: (
     ano: number, mes: MonthKey,

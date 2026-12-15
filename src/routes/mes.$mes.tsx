@@ -43,6 +43,7 @@ import {
   Snowflake,
   ExternalLink,
   Mic,
+  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -1040,7 +1041,7 @@ function OnboardingCard() {
 
 function MonthPage() {
   const { mes } = Route.useParams() as { mes: MonthKey };
-  const { state, selectYear } = useFinance();
+  const { state, selectYear, copyPlanFromPreviousMonth } = useFinance();
   const navigate = useNavigate();
   const s = monthSummary(state, mes);
   const md = state.meses[mes];
@@ -1060,6 +1061,7 @@ function MonthPage() {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [planOpen, setPlanOpen] = useState(true);
+  const [copyingPlan, setCopyingPlan] = useState(false);
 
   const hasNoCats = state.categorias.length === 0;
   const hasNoActivity = md.transactions.length === 0 && state.cartoes.length === 0;

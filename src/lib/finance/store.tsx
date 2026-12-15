@@ -29,6 +29,7 @@ import {
   getMyWorkspaceId,
   ensureCategoriasSeeded,
   loadFinanceState,
+  loadMonthEstimates,
   dividaLancamentosApi,
   resetAllCloud,
   type DividaLancamentoRow,
@@ -52,6 +53,7 @@ import {
 } from "@/lib/offline/outbox";
 import { loadSnapshot, saveSnapshot } from "@/lib/offline/snapshot";
 import { validFinanceYear } from "./year";
+import { buildCopiedPlan, type EstimateGroups } from "./copyPlan";
 
 /** Converte a linha crua do razão (snake_case do banco) no modelo do app. */
 function toLancamento(row: DividaLancamentoRow): DividaLancamento {
@@ -261,7 +263,8 @@ interface Ctx {
   removerLancamentoDivida: (lancamentoId: string) => Promise<void>;
 
   // Plano
-  copyPlanFromPreviousMonth: (mes: MonthKey) => boolean;
+  /** Copia apenas estimativas; retorna quantas categorias vieram com valor. */
+  copyPlanFromPreviousMonth: (mes: MonthKey) => Promise<number>;
 
   resetAll: () => void;
   exportJSON: () => string;
