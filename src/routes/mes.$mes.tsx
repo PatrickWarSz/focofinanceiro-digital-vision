@@ -1286,13 +1286,39 @@ function MonthPage() {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => setPlanOpen((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent"
-          >
-            {planOpen ? "Recolher" : "Expandir"}
-            <ChevronDown className={cn("size-3.5 transition-transform", planOpen && "rotate-180")} />
-          </button>
+                    <div className="flex items-center gap-2">
+            <button
+              disabled={copyingPlan}
+              onClick={async () => {
+                try {
+                  setCopyingPlan(true);
+                  const count = await copyPlanFromPreviousMonth(mes);
+                  if (count > 0) {
+                    toast.success(`${count} estimativa(s) copiada(s) do mês anterior!`);
+                  } else {
+                    toast.info("Nenhuma estimativa encontrada no mês anterior.");
+                  }
+                } catch {
+                  toast.error("Erro ao copiar estimativas do mês anterior.");
+                } finally {
+                  setCopyingPlan(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent disabled:opacity-50"
+            >
+              <Copy className="size-3.5 text-muted-foreground" />
+              {copyingPlan ? "Copiando..." : "Copiar mês anterior"}
+            </button>
+
+            <button
+              onClick={() => setPlanOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-input bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent"
+            >
+              {planOpen ? "Recolher" : "Expandir"}
+              <ChevronDown className={cn("size-3.5 transition-transform", planOpen && "rotate-180")} />
+            </button>
+          </div>
+
         </div>
         <Collapsible open={planOpen} onOpenChange={setPlanOpen}>
           <CollapsibleContent className="space-y-4">

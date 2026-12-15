@@ -52,7 +52,7 @@ import {
   drainOutbox,
 } from "@/lib/offline/outbox";
 import { loadSnapshot, saveSnapshot } from "@/lib/offline/snapshot";
-import { validFinanceYear } from "./year";
+import { adjacentPeriod, validFinanceYear } from "./year";
 import { buildCopiedPlan, type EstimateGroups } from "./copyPlan";
 
 /** Converte a linha crua do razão (snake_case do banco) no modelo do app. */
@@ -909,38 +909,40 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         toast.success("Lançamento removido.");
       },
 
-      // ---------------- Plano ----------------
-      copyPlanFromPreviousMonth: (mes) => {
-        let ok = false;
-        _setState((s) => {
-          const idx = MONTHS.findIndex((m) => m.key === mes);
-          if (idx <= 0) return s;
-          const prev = MONTHS[idx - 1].key;
-          const prevMd = s.meses[prev];
-          const md = s.meses[mes];
-          ok = true;
-          for (const grupo of ["entradas", "essenciais", "naoEssenciais"] as const) {
-            for (const row of prevMd[grupo]) {
-              sync(
-                mesApi.setEstimado(s.ano, mes, grupo, row.categoriaId, row.estimado),
-                "copyPlanFromPreviousMonth",
-              );
-            }
-          }
-          return {
-            ...s,
-            meses: {
-              ...s.meses,
-              [mes]: {
-                ...md,
-                entradas: prevMd.entradas.map((r) => ({ ...r })),
-                essenciais: prevMd.essenciais.map((r) => ({ ...r })),
-                naoEssenciais: prevMd.naoEssenciais.map((r) => ({ ...r })),
-              },
-            },
-          };
-        });
-        return ok;
+          // ---------------- Plano ----------------
+      copyPlanFromPreviousMonth: async (mes) => {
+        const prevPeriod = adjacentPeriod(state.ano, mes, -1);
+        let prevEstimates: EstimateGroups;
+
+        if (prevPeriod.year === state.ano) {
+          prevEstimates = state.meses[prevPeriod.month];
+        } else {
+          prevEstimates = await loadMonthEstimates(prevPeriod.year, prevPeriod.month);
+        }
+
+        const currentMd = state.meses[mes];
+        const { month, changes, copiedCount } = buildCopiedPlan(
+          currentMd,
+          prevEstimates,
+          state.categorias,
+        );
+
+        _setState((s) => ({
+          ...s,
+          meses: {
+            ...s.meses,
+            [mes]: month,
+          },
+        }));
+
+        for (const change of changes) {
+          sync(
+            mesApi.setEstimado(state.ano, mes, change.grupo, change.categoriaId, change.estimado),
+            "copyPlanFromPreviousMonth",
+          );
+        }
+
+        return copiedCount;
       },
 
       resetAll: () => {

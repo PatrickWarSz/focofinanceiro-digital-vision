@@ -95,7 +95,10 @@ describe("cópia das estimativas do mês anterior", () => {
     const result = buildCopiedPlan(current, previous, categories);
 
     expect(result.copiedCount).toBe(1);
-    expect(result.month.essenciais).toEqual([{ categoriaId: "aluguel", estimado: 1500 }]);
+      expect(result.month.essenciais).toEqual([
+      { categoriaId: "aluguel", estimado: 1500 },
+      { categoriaId: "mercado", estimado: 0 },
+    ]);
     expect(result.changes.some((change) => change.categoriaId === "categoria-apagada")).toBe(false);
   });
 });
