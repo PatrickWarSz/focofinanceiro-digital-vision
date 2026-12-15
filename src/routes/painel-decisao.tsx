@@ -28,6 +28,10 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/painel-decisao")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Painel de Decisão · FocoFinanceiro" },
+      { property: "og:description", content: "Compare dívidas, necessidades e desejos para priorizar seu orçamento." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Painel de Decisão · FocoFinanceiro" },
       {
         name: "description",

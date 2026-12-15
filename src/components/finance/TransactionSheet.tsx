@@ -23,6 +23,8 @@ import { toast } from "sonner";
 import { ArrowDownRight, ArrowUpRight, Target, Snowflake } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/finance/format";
+import { dateForPeriod } from "@/lib/finance/year";
+import { periodoKey } from "@/lib/finance/monthMap";
 
 const PAYMENT_FALLBACK = ["Pix", "Dinheiro", "Boleto", "Débito"];
 const NONE = "__none__";
@@ -38,7 +40,7 @@ interface Props {
 
 export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
   const { state, addTransaction, updateTransaction } = useFinance();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dateForPeriod(state.ano, mes);
 
   const [tipo, setTipo] = useState<"entrada" | "saida">("saida");
   const [data, setData] = useState(today);
@@ -96,6 +98,9 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
     const v = parseFloat(valor.replace(",", "."));
     if (!categoriaId) return toast.error("Selecione uma categoria");
     if (!v || v <= 0) return toast.error("Informe um valor válido");
+    if (data.slice(0, 7) !== periodoKey(state.ano, mes)) {
+      return toast.error("Escolha uma data do mês e ano abertos, ou abra o período desejado.");
+    }
 
     let cardId: string | undefined;
     let formaPagamento = "Pix";

@@ -40,6 +40,10 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/dividas")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Bola de Neve · FocoFinanceiro" },
+      { property: "og:description", content: "Organize pagamentos e estratégias de quitação de dívidas." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Bola de Neve · FocoFinanceiro" },
       {
         name: "description",

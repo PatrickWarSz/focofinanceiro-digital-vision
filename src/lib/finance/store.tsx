@@ -51,6 +51,7 @@ import {
   drainOutbox,
 } from "@/lib/offline/outbox";
 import { loadSnapshot, saveSnapshot } from "@/lib/offline/snapshot";
+import { validFinanceYear } from "./year";
 
 /** Converte a linha crua do razão (snake_case do banco) no modelo do app. */
 function toLancamento(row: DividaLancamentoRow): DividaLancamento {
@@ -99,13 +100,13 @@ function emptyMonth(): MonthData {
   };
 }
 
-function skeletonState(): FinanceState {
+function skeletonState(ano = new Date().getFullYear()): FinanceState {
   const meses = {} as Record<MonthKey, MonthData>;
   for (const m of MONTHS) meses[m.key] = emptyMonth();
   return {
     categorias: [],
     cartoes: [],
-    ano: new Date().getFullYear(),
+    ano,
     meses,
     recorrencias: [],
     metas: [],
@@ -185,6 +186,7 @@ interface Ctx {
   state: FinanceState;
   setState: (updater: (s: FinanceState) => FinanceState) => void;
   loading: boolean;
+  selectYear: (ano: number) => Promise<void>;
 
   // Categorias
   addCategoria: (nome: string, grupo: Category["grupo"]) => void;
@@ -271,16 +273,41 @@ const FinanceContext = createContext<Ctx | null>(null);
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const [state, _setState] = useState<FinanceState>(() => skeletonState());
   const [loading, setLoading] = useState(true);
+  const [selectedYear, setSelectedYear] = useState(() => new Date().getFullYear());
+  const [yearReady, setYearReady] = useState(false);
   const stateRef = useRef(state);
   stateRef.current = state;
 
+  useEffect(() => {
+    try {
+      const stored = Number(sessionStorage.getItem(`focofinanceiro:ano:${new Date().getFullYear()}`));
+      if (validFinanceYear(stored)) {
+        setSelectedYear(stored);
+        _setState(skeletonState(stored));
+      }
+    } catch { /* Storage can be unavailable in private browsing. */ }
+    setYearReady(true);
+  }, []);
+
+  const selectYear = useCallback(async (ano: number) => {
+    if (!validFinanceYear(ano) || ano === stateRef.current.ano) return;
+    setLoading(true);
+    await saveSnapshot(stateRef.current);
+    try {
+      sessionStorage.setItem(`focofinanceiro:ano:${new Date().getFullYear()}`, String(ano));
+    } catch { /* The selected year still works without storage. */ }
+    _setState(skeletonState(ano));
+    setSelectedYear(ano);
+  }, []);
+
   // Offline-first: mostra o snapshot local na hora e só depois tenta a nuvem.
   useEffect(() => {
+    if (!yearReady) return;
     let cancelled = false;
     startOutbox();
 
     (async () => {
-      const ano = new Date().getFullYear();
+      const ano = selectedYear;
 
       const snap = await loadSnapshot(ano);
       if (snap && !cancelled) {
@@ -323,7 +350,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [selectedYear, yearReady]);
 
   // Persiste o snapshot local a cada mudança (debounce curto).
   useEffect(() => {
@@ -418,6 +445,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       state,
       setState,
       loading,
+      selectYear,
 
       // ---------------- Categorias ----------------
       addCategoria: (nome, grupo) => {
@@ -913,10 +941,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       },
 
       resetAll: () => {
-        _setState(skeletonState());
+        _setState(skeletonState(state.ano));
         setLoading(true);
         resetAllCloud()
-          .then(() => loadFinanceState(new Date().getFullYear()))
+          .then(() => loadFinanceState(state.ano))
           .then((loaded) => {
             _setState(loaded);
             setLoading(false);
@@ -979,7 +1007,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [state, setState, patchMonth, loading, addDebtLedger],
+    [state, setState, patchMonth, loading, addDebtLedger, selectYear],
   );
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;

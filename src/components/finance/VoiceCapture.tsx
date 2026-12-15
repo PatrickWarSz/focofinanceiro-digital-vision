@@ -26,6 +26,8 @@ import { useFinance } from "@/lib/finance/store";
 import type { MonthKey } from "@/lib/finance/types";
 import { formatBRL } from "@/lib/finance/format";
 import { cn } from "@/lib/utils";
+import { dateForPeriod } from "@/lib/finance/year";
+import { periodoKey } from "@/lib/finance/monthMap";
 
 interface Props {
   open: boolean;
@@ -122,7 +124,7 @@ export function VoiceCapture({ open, onOpenChange, mes }: Props) {
     if (!texto.trim()) return toast.error("Digite ou grave algo primeiro.");
     setParsing(true);
     try {
-      const hoje = new Date().toISOString().slice(0, 10);
+      const hoje = dateForPeriod(state.ano, mes);
       const res = await parseFn({
         data: {
           texto,
@@ -145,7 +147,10 @@ export function VoiceCapture({ open, onOpenChange, mes }: Props) {
     if (!parsed.valor || parsed.valor <= 0) return toast.error("Valor inválido.");
 
     const cat = state.categorias.find((c) => c.id === parsed.categoriaId);
-    const hoje = new Date().toISOString().slice(0, 10);
+    const hoje = dateForPeriod(state.ano, mes);
+    if ((parsed.data || hoje).slice(0, 7) !== periodoKey(state.ano, mes)) {
+      return toast.error("Ajuste a data para o mês e ano abertos antes de salvar.");
+    }
 
     // Auto-vincula meta (menor progresso) se categoria for contribuição
     let goalId: string | undefined;

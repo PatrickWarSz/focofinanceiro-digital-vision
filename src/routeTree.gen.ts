@@ -9,50 +9,20 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as PlanejadorRouteImport } from './routes/planejador'
-import { Route as MetasRouteImport } from './routes/metas'
-import { Route as MaisRouteImport } from './routes/mais'
-import { Route as DividasRouteImport } from './routes/dividas'
-import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
-import { Route as CoachRouteImport } from './routes/coach'
-import { Route as CalendarioRouteImport } from './routes/calendario'
-import { Route as AnoRouteImport } from './routes/ano'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AnoRouteImport } from './routes/ano'
+import { Route as CalendarioRouteImport } from './routes/calendario'
+import { Route as CoachRouteImport } from './routes/coach'
+import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
+import { Route as DividasRouteImport } from './routes/dividas'
+import { Route as MaisRouteImport } from './routes/mais'
+import { Route as MetasRouteImport } from './routes/metas'
+import { Route as PainelDecisaoRouteImport } from './routes/painel-decisao'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
 
-const PlanejadorRoute = PlanejadorRouteImport.update({
-  id: '/planejador',
-  path: '/planejador',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MetasRoute = MetasRouteImport.update({
-  id: '/metas',
-  path: '/metas',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MaisRoute = MaisRouteImport.update({
-  id: '/mais',
-  path: '/mais',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DividasRoute = DividasRouteImport.update({
-  id: '/dividas',
-  path: '/dividas',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
-  id: '/configuracoes',
-  path: '/configuracoes',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CoachRoute = CoachRouteImport.update({
-  id: '/coach',
-  path: '/coach',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const CalendarioRoute = CalendarioRouteImport.update({
-  id: '/calendario',
-  path: '/calendario',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AnoRoute = AnoRouteImport.update({
@@ -60,9 +30,39 @@ const AnoRoute = AnoRouteImport.update({
   path: '/ano',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const CalendarioRoute = CalendarioRouteImport.update({
+  id: '/calendario',
+  path: '/calendario',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CoachRoute = CoachRouteImport.update({
+  id: '/coach',
+  path: '/coach',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
+  id: '/configuracoes',
+  path: '/configuracoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DividasRoute = DividasRouteImport.update({
+  id: '/dividas',
+  path: '/dividas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MaisRoute = MaisRouteImport.update({
+  id: '/mais',
+  path: '/mais',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MetasRoute = MetasRouteImport.update({
+  id: '/metas',
+  path: '/metas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PainelDecisaoRoute = PainelDecisaoRouteImport.update({
+  id: '/painel-decisao',
+  path: '/painel-decisao',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MesMesRoute = MesMesRouteImport.update({
@@ -80,7 +80,7 @@ export interface FileRoutesByFullPath {
   '/dividas': typeof DividasRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
-  '/planejador': typeof PlanejadorRoute
+  '/painel-decisao': typeof PainelDecisaoRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRoutesByTo {
@@ -92,7 +92,7 @@ export interface FileRoutesByTo {
   '/dividas': typeof DividasRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
-  '/planejador': typeof PlanejadorRoute
+  '/painel-decisao': typeof PainelDecisaoRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRoutesById {
@@ -105,7 +105,7 @@ export interface FileRoutesById {
   '/dividas': typeof DividasRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
-  '/planejador': typeof PlanejadorRoute
+  '/painel-decisao': typeof PainelDecisaoRoute
   '/mes/$mes': typeof MesMesRoute
 }
 export interface FileRouteTypes {
@@ -119,7 +119,7 @@ export interface FileRouteTypes {
     | '/dividas'
     | '/mais'
     | '/metas'
-    | '/planejador'
+    | '/painel-decisao'
     | '/mes/$mes'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -131,7 +131,7 @@ export interface FileRouteTypes {
     | '/dividas'
     | '/mais'
     | '/metas'
-    | '/planejador'
+    | '/painel-decisao'
     | '/mes/$mes'
   id:
     | '__root__'
@@ -143,7 +143,7 @@ export interface FileRouteTypes {
     | '/dividas'
     | '/mais'
     | '/metas'
-    | '/planejador'
+    | '/painel-decisao'
     | '/mes/$mes'
   fileRoutesById: FileRoutesById
 }
@@ -156,59 +156,17 @@ export interface RootRouteChildren {
   DividasRoute: typeof DividasRoute
   MaisRoute: typeof MaisRoute
   MetasRoute: typeof MetasRoute
-  PlanejadorRoute: typeof PlanejadorRoute
+  PainelDecisaoRoute: typeof PainelDecisaoRoute
   MesMesRoute: typeof MesMesRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/planejador': {
-      id: '/planejador'
-      path: '/planejador'
-      fullPath: '/planejador'
-      preLoaderRoute: typeof PlanejadorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/metas': {
-      id: '/metas'
-      path: '/metas'
-      fullPath: '/metas'
-      preLoaderRoute: typeof MetasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/mais': {
-      id: '/mais'
-      path: '/mais'
-      fullPath: '/mais'
-      preLoaderRoute: typeof MaisRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/dividas': {
-      id: '/dividas'
-      path: '/dividas'
-      fullPath: '/dividas'
-      preLoaderRoute: typeof DividasRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/configuracoes': {
-      id: '/configuracoes'
-      path: '/configuracoes'
-      fullPath: '/configuracoes'
-      preLoaderRoute: typeof ConfiguracoesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/coach': {
-      id: '/coach'
-      path: '/coach'
-      fullPath: '/coach'
-      preLoaderRoute: typeof CoachRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/calendario': {
-      id: '/calendario'
-      path: '/calendario'
-      fullPath: '/calendario'
-      preLoaderRoute: typeof CalendarioRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ano': {
@@ -218,11 +176,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnoRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/calendario': {
+      id: '/calendario'
+      path: '/calendario'
+      fullPath: '/calendario'
+      preLoaderRoute: typeof CalendarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/coach': {
+      id: '/coach'
+      path: '/coach'
+      fullPath: '/coach'
+      preLoaderRoute: typeof CoachRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/configuracoes': {
+      id: '/configuracoes'
+      path: '/configuracoes'
+      fullPath: '/configuracoes'
+      preLoaderRoute: typeof ConfiguracoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dividas': {
+      id: '/dividas'
+      path: '/dividas'
+      fullPath: '/dividas'
+      preLoaderRoute: typeof DividasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mais': {
+      id: '/mais'
+      path: '/mais'
+      fullPath: '/mais'
+      preLoaderRoute: typeof MaisRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/metas': {
+      id: '/metas'
+      path: '/metas'
+      fullPath: '/metas'
+      preLoaderRoute: typeof MetasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/painel-decisao': {
+      id: '/painel-decisao'
+      path: '/painel-decisao'
+      fullPath: '/painel-decisao'
+      preLoaderRoute: typeof PainelDecisaoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mes/$mes': {
@@ -244,9 +244,19 @@ const rootRouteChildren: RootRouteChildren = {
   DividasRoute: DividasRoute,
   MaisRoute: MaisRoute,
   MetasRoute: MetasRoute,
-  PlanejadorRoute: PlanejadorRoute,
+  PainelDecisaoRoute: PainelDecisaoRoute,
   MesMesRoute: MesMesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

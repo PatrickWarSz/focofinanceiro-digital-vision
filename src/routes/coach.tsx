@@ -35,6 +35,10 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/coach")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Consultor IA · FocoFinanceiro" },
+      { property: "og:description", content: "Converse sobre seu orçamento, dívidas e metas com seu consultor financeiro." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Consultor IA · FocoFinanceiro" },
       {
         name: "description",

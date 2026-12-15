@@ -20,6 +20,10 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/calendario")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Calendário de Contas · FocoFinanceiro" },
+      { property: "og:description", content: "Acompanhe vencimentos e pagamentos no seu calendário financeiro." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Calendário de Contas — FocoFinanceiro" },
       {
         name: "description",

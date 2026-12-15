@@ -1,4 +1,4 @@
-import { createFileRoute, notFound, Link } from "@tanstack/react-router";
+import { createFileRoute, notFound, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Section } from "@/components/ui-extra/Section";
@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { adjacentPeriod, periodStatus } from "@/lib/finance/year";
 
 const MONTH_KEYS: MonthKey[] = MONTHS.map((m) => m.key);
 
@@ -61,6 +62,10 @@ export const Route = createFileRoute("/mes/$mes")({
       meta: [
         { title: `${label} · FocoFinanceiro` },
         { name: "description", content: `Controle financeiro de ${label}.` },
+        { property: "og:title", content: `${label} · FocoFinanceiro` },
+        { property: "og:description", content: `Planejamento e movimentações financeiras de ${label}.` },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary_large_image" },
       ],
     };
   },
@@ -1035,14 +1040,21 @@ function OnboardingCard() {
 
 function MonthPage() {
   const { mes } = Route.useParams() as { mes: MonthKey };
-  const { state } = useFinance();
+  const { state, selectYear } = useFinance();
+  const navigate = useNavigate();
   const s = monthSummary(state, mes);
   const md = state.meses[mes];
   const label = MONTHS.find((m) => m.key === mes)?.label ?? mes;
 
-  const idx = MONTH_KEYS.indexOf(mes);
-  const prev = MONTH_KEYS[(idx + 11) % 12];
-  const next = MONTH_KEYS[(idx + 1) % 12];
+  const previousPeriod = adjacentPeriod(state.ano, mes, -1);
+  const nextPeriod = adjacentPeriod(state.ano, mes, 1);
+  const prev = previousPeriod.month;
+  const next = nextPeriod.month;
+  async function movePeriod(direction: -1 | 1) {
+    const target = adjacentPeriod(state.ano, mes, direction);
+    await selectYear(target.year);
+    await navigate({ to: "/mes/$mes", params: { mes: target.month } });
+  }
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
@@ -1053,10 +1065,8 @@ function MonthPage() {
   const hasNoActivity = md.transactions.length === 0 && state.cartoes.length === 0;
 
   const mesAtualKey = MONTH_KEYS[new Date().getMonth()];
-  const isMesAtual = mes === mesAtualKey;
-  const idxAtual = MONTH_KEYS.indexOf(mesAtualKey);
-  const status: "atual" | "passado" | "futuro" =
-    isMesAtual ? "atual" : idx < idxAtual ? "passado" : "futuro";
+  const status = periodStatus(state.ano, mes);
+  const isMesAtual = status === "atual";
 
   return (
     <AppShell>
@@ -1064,20 +1074,20 @@ function MonthPage() {
       <div className="mb-6 rounded-xl border border-border bg-card p-4 md:p-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-3">
-            <Link
-              to="/mes/$mes"
-              params={{ mes: prev }}
+            <Button
+              variant="outline"
+              onClick={() => void movePeriod(-1)}
               className="grid size-10 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Mês anterior"
-              title={`Ir para ${MONTHS.find((m) => m.key === prev)?.label}`}
+              title={`Ir para ${MONTHS.find((m) => m.key === prev)?.label} de ${previousPeriod.year}`}
             >
               <ChevronLeft className="size-4" />
-            </Link>
+            </Button>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <select
                   value={mes}
-                  onChange={(e) => { window.location.assign(`/mes/${e.target.value}`); }}
+                  onChange={(e) => { void navigate({ to: "/mes/$mes", params: { mes: e.target.value as MonthKey } }); }}
                   className="cursor-pointer rounded-md border-0 bg-transparent p-0 pr-6 font-display text-xl font-semibold tracking-tight text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 md:text-3xl"
                   aria-label="Selecionar mês"
                 >
@@ -1107,26 +1117,29 @@ function MonthPage() {
                     : "Planejamento antecipado — este mês ainda não chegou."}
               </p>
             </div>
-            <Link
-              to="/mes/$mes"
-              params={{ mes: next }}
+            <Button
+              variant="outline"
+              onClick={() => void movePeriod(1)}
               className="grid size-10 shrink-0 place-items-center rounded-md border border-input bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
               aria-label="Próximo mês"
-              title={`Ir para ${MONTHS.find((m) => m.key === next)?.label}`}
+              title={`Ir para ${MONTHS.find((m) => m.key === next)?.label} de ${nextPeriod.year}`}
             >
               <ChevronRight className="size-4" />
-            </Link>
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             {!isMesAtual && (
-              <Link
-                to="/mes/$mes"
-                params={{ mes: mesAtualKey }}
+              <Button
+                variant="ghost"
+                onClick={async () => {
+                  await selectYear(new Date().getFullYear());
+                  await navigate({ to: "/mes/$mes", params: { mes: mesAtualKey } });
+                }}
                 className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2.5 py-2 text-xs font-medium text-primary hover:bg-primary/20"
               >
                 Voltar pro mês atual
-              </Link>
+              </Button>
             )}
             <Button
 

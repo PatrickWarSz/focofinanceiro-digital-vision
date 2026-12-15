@@ -15,6 +15,10 @@ import {
 export const Route = createFileRoute("/mais")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Mais · FocoFinanceiro" },
+      { property: "og:description", content: "Todos os módulos do FocoFinanceiro em um só lugar." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Mais · FocoFinanceiro" },
       { name: "description", content: "Todos os módulos do FocoFinanceiro em um só lugar." },
     ],

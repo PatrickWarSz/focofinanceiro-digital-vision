@@ -28,6 +28,10 @@ import { projetar12Meses } from "@/lib/finance/calculations";
 export const Route = createFileRoute("/ano")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Relatório anual · FocoFinanceiro" },
+      { property: "og:description", content: "Visão consolidada do ano: entradas, saídas, saldo, dívidas e contribuições." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Relatório anual · FocoFinanceiro" },
       {
         name: "description",

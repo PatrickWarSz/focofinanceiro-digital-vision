@@ -19,6 +19,10 @@ import { CATEGORY_COLORS } from "@/lib/finance/types";
 export const Route = createFileRoute("/metas")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Metas · FocoFinanceiro" },
+      { property: "og:description", content: "Acompanhe suas metas financeiras de longo prazo." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Metas · FocoFinanceiro" },
       { name: "description", content: "Acompanhe suas metas financeiras de longo prazo." },
     ],

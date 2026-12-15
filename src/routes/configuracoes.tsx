@@ -29,6 +29,10 @@ import {
 export const Route = createFileRoute("/configuracoes")({
   head: () => ({
     meta: [
+      { property: "og:title", content: "Configurações · FocoFinanceiro" },
+      { property: "og:description", content: "Configure categorias, cartões e dados iniciais." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { title: "Configurações · FocoFinanceiro" },
       { name: "description", content: "Configure categorias, cartões e dados iniciais." },
     ],

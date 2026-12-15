@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils";
 import { MONTHS } from "@/lib/finance/types";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { UserMenu } from "@/components/layout/UserMenu";
+import { YearSelector } from "@/components/finance/YearSelector";
+import { useFinance } from "@/lib/finance/store";
 
 function NavLink({
   to,
@@ -71,6 +73,7 @@ function MobileTopBar({ dark, toggle }: { dark: boolean; toggle: () => void }) {
         <div className="text-sm font-semibold tracking-tight">FocoFinanceiro</div>
       </Link>
       <div className="flex items-center gap-1">
+        <YearSelector />
         <button
           onClick={toggle}
           aria-label="Alternar tema"
@@ -127,6 +130,7 @@ function MobileBottomNav() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { dark, toggle } = useDarkMode();
+  const { loading, state } = useFinance();
   const mesAtual = MONTHS[new Date().getMonth()].key;
 
   return (
@@ -202,6 +206,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-1.5 border-b border-border bg-background/80 px-6 backdrop-blur md:flex">
+            <div className="mr-auto flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Ano financeiro</span>
+              <YearSelector />
+            </div>
             <button
               onClick={toggle}
               aria-label="Alternar tema"
@@ -213,7 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <UserMenu />
           </header>
           <main className="mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-6 pb-24 md:px-8 md:py-7 md:pb-10 2xl:px-12">
-            {children}
+            {loading ? <div role="status" className="py-12 text-center text-muted-foreground">Carregando {state.ano}…</div> : children}
           </main>
 
         </div>
