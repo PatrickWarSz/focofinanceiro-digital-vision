@@ -63,9 +63,9 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const dividasPagas = lancamentosPagamentoDoMes.reduce((a, l) => a + l.valor, 0);
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
-  const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {
-    const { total } = cardInvoiceAtual(state, mes, card.id);
-    return acc + total;
+    const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {
+    const { inicial } = cardInvoiceAtual(state, mes, card.id);
+    return acc + inicial;
   }, 0);
 
   const saidaEstimadaTotal =

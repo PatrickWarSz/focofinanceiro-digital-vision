@@ -382,17 +382,20 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
       </Section>
     );
   return (
-    <Section title="Fatura dos cartões" description="Anterior + compras do mês = fatura atual.">
+    <Section title="Fatura dos cartões" description="Fatura anterior a pagar e compras realizadas no mês.">
       {/* Mobile: lista em cards (sem overflow horizontal) */}
       <div className="grid gap-2 md:hidden">
         {state.cartoes.map((card) => {
-          const { inicial, total, calculado } = cardInvoiceAtual(state, mes, card.id);
-          const pago = state.meses[mes].invoices.find((i) => i.cardId === card.id)?.valorPago ?? 0;
+          const { inicial, novasCompras, pago, calculado } = cardInvoiceAtual(state, mes, card.id);
+          const restanteAnterior = Math.max(inicial - pago, 0);
           return (
             <div key={card.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{card.nome}</span>
-                <MoneyText value={total} />
+                <div className="text-right">
+                  <span className="text-[10px] text-muted-foreground block">Compras do mês</span>
+                  <MoneyText value={novasCompras} />
+                </div>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div>
@@ -407,6 +410,9 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
                   ) : (
                     <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
                   )}
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    Resta: <MoneyText value={restanteAnterior} tone={restanteAnterior > 0 ? "bad" : "muted"} />
+                  </div>
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Pago</div>
@@ -424,15 +430,16 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
           <thead>
             <tr className="border-b border-border">
               <HeadCell>Cartão</HeadCell>
-              <HeadCell align="right">Anterior</HeadCell>
-              <HeadCell align="right">Atual</HeadCell>
+              <HeadCell align="right">Fatura anterior</HeadCell>
               <HeadCell align="right">Pago</HeadCell>
+              <HeadCell align="right">Restante anterior</HeadCell>
+              <HeadCell align="right">Compras do mês</HeadCell>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {state.cartoes.map((card) => {
-              const { inicial, total, calculado } = cardInvoiceAtual(state, mes, card.id);
-              const pago = state.meses[mes].invoices.find((i) => i.cardId === card.id)?.valorPago ?? 0;
+              const { inicial, novasCompras, pago, calculado } = cardInvoiceAtual(state, mes, card.id);
+              const restanteAnterior = Math.max(inicial - pago, 0);
               return (
                 <tr key={card.id}>
                   <td className="px-2 py-1 text-sm">{card.nome}</td>
@@ -446,9 +453,14 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
                       <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
                     )}
                   </td>
-                  <td className="px-2 py-2 text-right"><MoneyText value={total} /></td>
                   <td className="px-1 py-1">
                     <NumberCell value={pago} onChange={(n) => setInvoicePago(mes, card.id, n)} />
+                  </td>
+                  <td className="px-2 py-2 text-right">
+                    <MoneyText value={restanteAnterior} tone={restanteAnterior > 0 ? "bad" : "muted"} />
+                  </td>
+                  <td className="px-2 py-2 text-right font-medium">
+                    <MoneyText value={novasCompras} />
                   </td>
                 </tr>
               );
@@ -459,6 +471,7 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
     </Section>
   );
 }
+
 
 function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
   const { state, addContribution, updateContribution, removeContribution } = useFinance();
