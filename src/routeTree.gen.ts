@@ -19,6 +19,10 @@ import { Route as MaisRouteImport } from './routes/mais'
 import { Route as MetasRouteImport } from './routes/metas'
 import { Route as PainelDecisaoRouteImport } from './routes/painel-decisao'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
+import { Route as ApiAgentCategoriasRouteImport } from './routes/api.agent.categorias'
+import { Route as ApiAgentLancamentosRouteImport } from './routes/api.agent.lancamentos'
+import { Route as ApiAgentMeRouteImport } from './routes/api.agent.me'
+import { Route as ApiAgentMesPeriodoRouteImport } from './routes/api.agent.mes.$periodo'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +74,26 @@ const MesMesRoute = MesMesRouteImport.update({
   path: '/mes/$mes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAgentCategoriasRoute = ApiAgentCategoriasRouteImport.update({
+  id: '/api/agent/categorias',
+  path: '/api/agent/categorias',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAgentLancamentosRoute = ApiAgentLancamentosRouteImport.update({
+  id: '/api/agent/lancamentos',
+  path: '/api/agent/lancamentos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAgentMeRoute = ApiAgentMeRouteImport.update({
+  id: '/api/agent/me',
+  path: '/api/agent/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAgentMesPeriodoRoute = ApiAgentMesPeriodoRouteImport.update({
+  id: '/api/agent/mes/$periodo',
+  path: '/api/agent/mes/$periodo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +106,10 @@ export interface FileRoutesByFullPath {
   '/metas': typeof MetasRoute
   '/painel-decisao': typeof PainelDecisaoRoute
   '/mes/$mes': typeof MesMesRoute
+  '/api/agent/categorias': typeof ApiAgentCategoriasRoute
+  '/api/agent/lancamentos': typeof ApiAgentLancamentosRoute
+  '/api/agent/me': typeof ApiAgentMeRoute
+  '/api/agent/mes/$periodo': typeof ApiAgentMesPeriodoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -94,6 +122,10 @@ export interface FileRoutesByTo {
   '/metas': typeof MetasRoute
   '/painel-decisao': typeof PainelDecisaoRoute
   '/mes/$mes': typeof MesMesRoute
+  '/api/agent/categorias': typeof ApiAgentCategoriasRoute
+  '/api/agent/lancamentos': typeof ApiAgentLancamentosRoute
+  '/api/agent/me': typeof ApiAgentMeRoute
+  '/api/agent/mes/$periodo': typeof ApiAgentMesPeriodoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -107,6 +139,10 @@ export interface FileRoutesById {
   '/metas': typeof MetasRoute
   '/painel-decisao': typeof PainelDecisaoRoute
   '/mes/$mes': typeof MesMesRoute
+  '/api/agent/categorias': typeof ApiAgentCategoriasRoute
+  '/api/agent/lancamentos': typeof ApiAgentLancamentosRoute
+  '/api/agent/me': typeof ApiAgentMeRoute
+  '/api/agent/mes/$periodo': typeof ApiAgentMesPeriodoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -121,6 +157,10 @@ export interface FileRouteTypes {
     | '/metas'
     | '/painel-decisao'
     | '/mes/$mes'
+    | '/api/agent/categorias'
+    | '/api/agent/lancamentos'
+    | '/api/agent/me'
+    | '/api/agent/mes/$periodo'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -133,6 +173,10 @@ export interface FileRouteTypes {
     | '/metas'
     | '/painel-decisao'
     | '/mes/$mes'
+    | '/api/agent/categorias'
+    | '/api/agent/lancamentos'
+    | '/api/agent/me'
+    | '/api/agent/mes/$periodo'
   id:
     | '__root__'
     | '/'
@@ -145,6 +189,10 @@ export interface FileRouteTypes {
     | '/metas'
     | '/painel-decisao'
     | '/mes/$mes'
+    | '/api/agent/categorias'
+    | '/api/agent/lancamentos'
+    | '/api/agent/me'
+    | '/api/agent/mes/$periodo'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -158,6 +206,10 @@ export interface RootRouteChildren {
   MetasRoute: typeof MetasRoute
   PainelDecisaoRoute: typeof PainelDecisaoRoute
   MesMesRoute: typeof MesMesRoute
+  ApiAgentCategoriasRoute: typeof ApiAgentCategoriasRoute
+  ApiAgentLancamentosRoute: typeof ApiAgentLancamentosRoute
+  ApiAgentMeRoute: typeof ApiAgentMeRoute
+  ApiAgentMesPeriodoRoute: typeof ApiAgentMesPeriodoRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -232,6 +284,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MesMesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/agent/categorias': {
+      id: '/api/agent/categorias'
+      path: '/api/agent/categorias'
+      fullPath: '/api/agent/categorias'
+      preLoaderRoute: typeof ApiAgentCategoriasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/agent/lancamentos': {
+      id: '/api/agent/lancamentos'
+      path: '/api/agent/lancamentos'
+      fullPath: '/api/agent/lancamentos'
+      preLoaderRoute: typeof ApiAgentLancamentosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/agent/me': {
+      id: '/api/agent/me'
+      path: '/api/agent/me'
+      fullPath: '/api/agent/me'
+      preLoaderRoute: typeof ApiAgentMeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/agent/mes/$periodo': {
+      id: '/api/agent/mes/$periodo'
+      path: '/api/agent/mes/$periodo'
+      fullPath: '/api/agent/mes/$periodo'
+      preLoaderRoute: typeof ApiAgentMesPeriodoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -246,6 +326,10 @@ const rootRouteChildren: RootRouteChildren = {
   MetasRoute: MetasRoute,
   PainelDecisaoRoute: PainelDecisaoRoute,
   MesMesRoute: MesMesRoute,
+  ApiAgentCategoriasRoute: ApiAgentCategoriasRoute,
+  ApiAgentLancamentosRoute: ApiAgentLancamentosRoute,
+  ApiAgentMeRoute: ApiAgentMeRoute,
+  ApiAgentMesPeriodoRoute: ApiAgentMesPeriodoRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

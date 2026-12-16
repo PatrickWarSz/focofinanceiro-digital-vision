@@ -213,6 +213,10 @@ export interface Transaction {
   proxMes?: boolean;
   /** Gerada por recorrência (id da regra). */
   recurrenceId?: string;
+  /** Observação livre (preenchida por integrações; a tela ainda não edita). */
+  observacao?: string;
+  /** Origem do lançamento: manual, agente, importação… */
+  origem?: string;
 }
 
 /** Regra de lançamento recorrente — repete todo mês. */
