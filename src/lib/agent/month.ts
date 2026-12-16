@@ -111,13 +111,18 @@ export function mesCompleto(state: FinanceState, mes: MonthKey) {
       return { d, pagoNoMes };
     })
     .filter(({ d, pagoNoMes }) => d.valorAtual > 0 || pagoNoMes > 0)
-    .map(({ d, pagoNoMes }) => ({
-      id: d.id,
-      nome: d.nome,
-      saldo_atual: r2(d.valorAtual),
-      parcela_estimada: r2(parcelaOf(d)),
-      pago_no_mes: r2(pagoNoMes),
-    }));
+    .map(({ d, pagoNoMes }) => {
+      const parcela = parcelaOf(d);
+      return {
+        id: d.id,
+        nome: d.nome,
+        saldo_atual: r2(d.valorAtual),
+        // Nunca usa o saldo total como parcela padrão: sem parcela definida para o mês = 0
+        parcela_estimada: r2(parcela),
+        pago_no_mes: r2(pagoNoMes),
+      };
+    });
+
 
   const contribuicoes = md.contributions.map((c) => ({
     id: c.id,

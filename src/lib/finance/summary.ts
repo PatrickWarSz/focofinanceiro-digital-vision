@@ -24,15 +24,15 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
   const naoEssEstimado = md.naoEssenciais.reduce((a, b) => a + (b.estimado || 0), 0);
+  // Dívida no estimado do mês só entra se houver parcela/compromisso com vencimento
+  // explicitamente definido para o período. Sem parcela acordada no mês, o estimado é 0.
   const dividasEstimado = state.snowball
-    .filter(
-      (d) =>
-        d.valorAtual > 0 ||
-        d.lancamentos.some(
-          (l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo,
-        ),
-    )
-    .reduce((a, d) => a + parcelaOf(d), 0);
+    .filter((d) => d.valorAtual > 0)
+    .reduce((a, d) => {
+      const p = parcelaOf(d);
+      return a + (p > 0 ? p : 0);
+    }, 0);
+
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
   const txByCat: Record<string, number> = {};

@@ -591,17 +591,17 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
       .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo)
       .reduce((a, l) => a + l.valor, 0);
 
-  // Puxado automaticamente da Bola de Neve: toda dívida ainda em aberto,
-  // ou que teve pagamento registrado neste mês (mesmo já quitada depois).
-  // Fonte única de verdade = state.snowball — não existe mais dívida "avulsa".
+  // Puxado da Bola de Neve: dívida só entra com parcela no mês se tiver
+  // parcela/prazo formal configurado. Dívidas sem vencimento no mês mostram parcela R$ 0.
   const snowballRows = state.snowball
     .filter((d) => d.valorAtual > 0 || pagoNoPeriodo(d) > 0)
     .sort((a, b) => a.valorAtual - b.valorAtual)
     .map((d) => ({
       debt: d,
-      parcela: d.prazoMeses && d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : (d.minMensal ?? 0),
+      parcela: parcelaOf(d),
       pago: pagoNoPeriodo(d),
     }));
+
 
   const totalLinhas = snowballRows.length;
 
@@ -628,7 +628,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
   return (
     <Section
       title="Dívidas a pagar"
-      description="Puxadas direto da Bola de Neve — clique no valor pra marcar como pago. Não sabe todos os detalhes ainda? Use o cadastro rápido."
+      description="Apenas dívidas com parcela com vencimento neste mês afetam o saldo estimado. Dívidas a organizar continuam acompanhadas na Bola de Neve."
       action={
         <Button size="sm" variant="outline" onClick={() => setShowQuickAdd((v) => !v)}>
           <Plus className="size-3.5" /> Cadastro rápido
