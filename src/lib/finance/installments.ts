@@ -49,7 +49,10 @@ export function generateInstallments(params: {
 
   for (let i = 0; i < count; i++) {
     const offset = startOffset + i;
-    const period = adjacentPeriod(currentYear, currentMonth, offset);
+    let period = { year: currentYear, month: currentMonth };
+    for (let step = 0; step < offset; step++) {
+      period = adjacentPeriod(period.year, period.month, 1);
+    }
     const id = crypto.randomUUID();
 
     // Calcula a data da parcela no calendário

@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,14 +9,21 @@ import {
   Calendar as CalIcon,
   Snowflake,
   Repeat,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Loader2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useFinance } from "@/lib/finance/store";
-import { MONTHS, parcelaOf } from "@/lib/finance/types";
+import { MONTHS } from "@/lib/finance/types";
+import { parcelaDoMes } from "@/lib/finance/debts";
 import { formatBRL, uid } from "@/lib/finance/format";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { supabase } from "@/lib/supabase";
+import { loadCalendarCommitments } from "@/lib/finance/calendar-api";
+import { calendarTotals, isCalendarOverdue, type CalendarBill as Bill } from "@/lib/finance/calendar";
 
 export const Route = createFileRoute("/calendario")({
   head: () => ({
@@ -28,34 +36,53 @@ export const Route = createFileRoute("/calendario")({
       {
         name: "description",
         content:
-          "Veja os vencimentos do mês — recorrências e parcelas de dívidas — e marque como pago em um clique.",
+          "Acompanhe compromissos previstos, entradas, saídas, recorrências e dívidas do mês no FocoFinanceiro.",
       },
     ],
   }),
   component: CalendarioPage,
 });
 
-interface Bill {
-  id: string;
-  source: "recorrencia" | "snowball";
-  sourceId: string;
-  nome: string;
-  valor: number;
-  dia: number;
-  pago: boolean;
-  categoria?: string;
-}
-
 function CalendarioPage() {
   const { state, setState, registrarLancamentoDivida, removerLancamentoDivida } = useFinance();
   const today = new Date();
   const [monthIdx, setMonthIdx] = useState(today.getMonth());
+  const [userId, setUserId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active) setUserId(data.session?.user.id ?? null);
+    });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setUserId((previous) => {
+        const next = session?.user.id ?? null;
+        if (previous !== next) queryClient.removeQueries({ queryKey: ["calendar-commitments"] });
+        return next;
+      });
+    });
+    return () => { active = false; data.subscription.unsubscribe(); };
+  }, [queryClient]);
 
   const mesKey = MONTHS[monthIdx].key;
   const monthLabel = MONTHS[monthIdx].label;
   const ano = state.ano;
   const mm = String(monthIdx + 1).padStart(2, "0");
   const periodo = `${ano}-${mm}`;
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const commitments = useQuery({
+    queryKey: ["calendar-commitments", userId, ano, monthIdx],
+    queryFn: () => {
+      if (!userId) throw new Error("Faça login para consultar os compromissos.");
+      return loadCalendarCommitments(userId, ano, monthIdx);
+    },
+    enabled: Boolean(userId),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
 
   const daysInMonth = new Date(ano, monthIdx + 1, 0).getDate();
   const firstDow = new Date(ano, monthIdx, 1).getDay();
@@ -90,7 +117,10 @@ function CalendarioPage() {
       const dia = d.dataInicio
         ? Math.min(Math.max(new Date(d.dataInicio).getDate(), 1), daysInMonth)
         : 10;
-      const parcela = parcelaOf(d);
+      // Parcela com vencimento neste mês (regra única em debts.ts). Sem parcela no mês
+      // e sem pagamento registrado: não aparece, para não somar R$ 0 nem o saldo da dívida.
+      const parcela = parcelaDoMes(d, ano, mesKey);
+      if (!pago && parcela <= 0) continue;
       out.push({
         id: `snow-${d.id}`,
         source: "snowball",
@@ -101,8 +131,8 @@ function CalendarioPage() {
         pago,
       });
     }
-    return out;
-  }, [state, mesKey, periodo, daysInMonth]);
+    return [...out, ...(commitments.data ?? [])];
+  }, [state, mesKey, periodo, daysInMonth, commitments.data]);
 
   const billsByDay = useMemo(() => {
     const map = new Map<number, Bill[]>();
@@ -114,18 +144,19 @@ function CalendarioPage() {
     return map;
   }, [bills]);
 
-  const totalMes = bills.reduce((s, b) => s + b.valor, 0);
-  const totalPago = bills.filter((b) => b.pago).reduce((s, b) => s + b.valor, 0);
-  const totalPendente = Math.max(0, totalMes - totalPago);
+  const saidas = calendarTotals(bills, "saida");
+  const entradas = calendarTotals(bills, "entrada");
   const atrasadas = bills.filter(
-    (b) => !b.pago && isCurrentMonth && b.dia < today.getDate(),
+    (b) => isCalendarOverdue(b, periodo, todayIso),
   );
 
   function payBill(b: Bill) {
+    if (b.source === "compromisso") return;
     if (b.source === "snowball") {
       const debt = state.snowball.find((d) => d.id === b.sourceId);
       if (!debt) return;
-      const parcela = parcelaOf(debt);
+      const parcela = parcelaDoMes(debt, ano, mesKey);
+      if (parcela <= 0) return;
       registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` });
     } else {
       setState((s) => {
@@ -162,6 +193,7 @@ function CalendarioPage() {
   }
 
   function unpayBill(b: Bill) {
+    if (b.source === "compromisso") return;
     if (b.source === "snowball") {
       const debt = state.snowball.find((d) => d.id === b.sourceId);
       if (!debt) return;
@@ -213,8 +245,7 @@ function CalendarioPage() {
               Calendário de Contas
             </h1>
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-              Tudo que vence no mês — recorrências e parcelas de dívidas.
-              Clique numa conta pra marcar como paga.
+              Compromissos, recorrências e parcelas de dívidas do mês.
             </p>
           </div>
           <div className="flex items-center gap-1 rounded-md border border-border bg-card p-1">
@@ -243,14 +274,36 @@ function CalendarioPage() {
           </div>
         </header>
 
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Kpi label="Total do mês" value={formatBRL(totalMes)} />
-          <Kpi label="Pago" value={formatBRL(totalPago)} tone="success" />
-          <Kpi
-            label="A pagar"
-            value={formatBRL(totalPendente)}
-            tone={totalPendente > 0 ? "warning" : "muted"}
-          />
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <section aria-label="Totais de saídas" className="space-y-2">
+            <h2 className="text-sm font-semibold text-destructive">Saídas</h2>
+            <div className="grid grid-cols-3 gap-2">
+              <Kpi label="Total a pagar" value={formatBRL(saidas.total)} />
+              <Kpi label="Pago" value={formatBRL(saidas.pago)} tone="success" />
+              <Kpi label="Restante" value={formatBRL(saidas.restante)} tone="warning" />
+            </div>
+          </section>
+          <section aria-label="Totais de entradas" className="space-y-2">
+            <h2 className="text-sm font-semibold text-success">Entradas</h2>
+            <div className="grid grid-cols-3 gap-2">
+              <Kpi label="Total a receber" value={formatBRL(entradas.total)} />
+              <Kpi label="Recebido" value={formatBRL(entradas.pago)} tone="success" />
+              <Kpi label="Restante" value={formatBRL(entradas.restante)} tone="success" />
+            </div>
+          </section>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <span className="text-destructive">● Saída prevista</span>
+          <span className="text-success">● Entrada prevista</span>
+          <span className="text-destructive">▲ Atrasado</span>
+          <span className="line-through">Pago / cancelado</span>
+        </div>
+        {commitments.isFetching && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Carregando compromissos…</p>}
+        {commitments.isError && <div role="alert" className="flex flex-wrap items-center gap-3 border-l-2 border-destructive p-3 text-sm text-destructive">
+          <span>Não foi possível carregar os compromissos; os totais podem estar incompletos.</span>
+          <Button variant="outline" size="sm" onClick={() => void commitments.refetch()}>Tentar novamente</Button>
+        </div>}
+        {atrasadas.length > 0 && <div className="max-w-sm">
           <Kpi
             label="Atrasadas"
             value={String(atrasadas.length)}
@@ -261,15 +314,14 @@ function CalendarioPage() {
             }
             tone={atrasadas.length > 0 ? "danger" : "success"}
           />
-        </div>
+        </div>}
 
         {bills.length === 0 ? (
           <div className="rounded-md border border-dashed border-border bg-card p-10 text-center">
             <CalIcon className="mx-auto mb-3 size-8 text-muted-foreground" />
             <p className="text-sm font-medium">Nada agendado nesse mês</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Cadastre uma recorrência ou uma dívida na Bola de Neve pra ela
-              aparecer aqui.
+              Nenhum compromisso, recorrência ou parcela neste período.
             </p>
           </div>
         ) : (
@@ -293,7 +345,6 @@ function CalendarioPage() {
                 }
                 const dayBills = billsByDay.get(day) ?? [];
                 const isToday = isCurrentMonth && day === today.getDate();
-                const isPast = isCurrentMonth && day < today.getDate();
                 return (
                   <div
                     key={day}
@@ -318,28 +369,35 @@ function CalendarioPage() {
                     </div>
                     <div className="space-y-1">
                       {dayBills.slice(0, 3).map((b) => {
-                        const overdue = !b.pago && isPast;
+                        const overdue = isCalendarOverdue(b, periodo, todayIso);
+                        const closed = b.pago || b.status === "cancelado";
                         return (
                           <Popover key={b.id}>
                             <PopoverTrigger asChild>
-                              <button
+                              <Button variant="ghost"
                                 className={cn(
-                                  "flex w-full items-center gap-1 truncate rounded px-1.5 py-1 text-left text-[10.5px] transition-colors",
-                                  b.pago
-                                    ? "bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-400"
+                                  "h-auto min-h-8 w-full flex-col items-start gap-0.5 overflow-hidden whitespace-normal rounded px-1.5 py-1 text-left text-[10.5px] transition-colors",
+                                  closed
+                                    ? "bg-muted/50 text-muted-foreground opacity-60 line-through"
                                     : overdue
-                                      ? "bg-destructive/10 text-destructive hover:bg-destructive/15"
-                                      : "bg-muted text-foreground hover:bg-muted/80",
+                                      ? "border border-destructive bg-destructive/15 text-destructive hover:bg-destructive/20"
+                                      : b.source === "compromisso"
+                                        ? b.tipo === "entrada" ? "bg-success/10 text-success hover:bg-success/20" : "bg-destructive/10 text-destructive hover:bg-destructive/20"
+                                        : "bg-muted text-foreground hover:bg-muted/80",
                                 )}
                                 title={`${b.nome} • ${formatBRL(b.valor)}`}
                               >
-                                {b.source === "snowball" ? (
+                                <span className="flex w-full min-w-0 items-center gap-1">
+                                {b.source === "compromisso" ? (b.tipo === "entrada" ? <ArrowDownLeft className="size-2.5 shrink-0" /> : <ArrowUpRight className="size-2.5 shrink-0" />) : b.source === "snowball" ? (
                                   <Snowflake className="size-2.5 shrink-0" />
                                 ) : (
                                   <Repeat className="size-2.5 shrink-0" />
                                 )}
                                 <span className="truncate">{b.nome}</span>
-                              </button>
+                                </span>
+                                <span className="w-full break-words text-[10px] tabular-nums">{formatBRL(b.valor)}</span>
+                                {overdue && <span className="font-semibold">Atrasado</span>}
+                              </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-64 p-3" align="start">
                               <BillDetail
@@ -355,9 +413,9 @@ function CalendarioPage() {
                       {dayBills.length > 3 && (
                         <Popover>
                           <PopoverTrigger asChild>
-                            <button className="w-full rounded px-1.5 py-0.5 text-left text-[10px] text-muted-foreground hover:bg-muted">
+                            <Button variant="ghost" className="h-auto w-full justify-start rounded px-1.5 py-0.5 text-left text-[10px] text-muted-foreground hover:bg-muted">
                               + {dayBills.length - 3} mais
-                            </button>
+                            </Button>
                           </PopoverTrigger>
                           <PopoverContent className="w-72 p-2" align="start">
                             <div className="mb-2 px-1 text-xs font-semibold text-muted-foreground">
@@ -374,9 +432,7 @@ function CalendarioPage() {
                                     onPay={() => payBill(b)}
                                     onUnpay={() => unpayBill(b)}
                                     overdue={
-                                      !b.pago &&
-                                      isCurrentMonth &&
-                                      b.dia < today.getDate()
+                                      isCalendarOverdue(b, periodo, todayIso)
                                     }
                                     compact
                                   />
@@ -404,7 +460,7 @@ function CalendarioPage() {
               {atrasadas.map((b) => (
                 <li key={b.id} className="flex justify-between">
                   <span>
-                    Dia {b.dia} · {b.nome}
+                    Dia {b.dia} · {b.tipo === "entrada" ? "Entrada" : "Saída"} · {b.nome}
                   </span>
                   <span className="font-medium tabular-nums">
                     {formatBRL(b.valor)}
@@ -432,9 +488,9 @@ function Kpi({
 }) {
   const toneCls =
     tone === "success"
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-success"
       : tone === "warning"
-        ? "text-amber-600 dark:text-amber-400"
+        ? "text-warning-foreground"
         : tone === "danger"
           ? "text-destructive"
           : "text-foreground";
@@ -445,7 +501,7 @@ function Kpi({
       </div>
       <div
         className={cn(
-          "mt-1 text-xl font-semibold tabular-nums tracking-tight",
+          "mt-1 break-words text-base font-semibold tabular-nums lg:text-xl",
           toneCls,
         )}
       >
@@ -476,12 +532,12 @@ function BillDetail({
       {!compact && (
         <div>
           <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-            {bill.source === "snowball" ? (
+            {bill.source === "compromisso" ? <CalIcon className="size-3" /> : bill.source === "snowball" ? (
               <Snowflake className="size-3" />
             ) : (
               <Repeat className="size-3" />
             )}
-            {bill.source === "snowball" ? "Bola de Neve" : "Recorrência"}
+            {bill.source === "compromisso" ? `Compromisso · ${bill.tipo === "entrada" ? "Entrada" : "Saída"}` : bill.source === "snowball" ? "Bola de Neve" : "Recorrência"}
             {bill.categoria && <span>· {bill.categoria}</span>}
           </div>
           <div className="mt-0.5 text-sm font-medium">{bill.nome}</div>
@@ -495,11 +551,14 @@ function BillDetail({
         </span>
       </div>
       <div className="text-[10px] text-muted-foreground">
-        Vence dia {bill.dia}
+        {bill.data ? `Data: ${bill.data.split("-").reverse().join("/")}` : `Vence dia ${bill.dia}`}
         {bill.pago && " · pago"}
+        {bill.status === "cancelado" && " · cancelado"}
+        {bill.status === "previsto" && !overdue && " · previsto"}
         {!bill.pago && overdue && " · atrasada"}
       </div>
-      {bill.pago ? (
+      {bill.source === "compromisso" && <div className="text-xs"><span className="text-muted-foreground">Observação: </span>{bill.observacao || "Sem observação"}</div>}
+      {bill.source !== "compromisso" && (bill.pago ? (
         <Button
           size="sm"
           variant="outline"
@@ -512,7 +571,7 @@ function BillDetail({
         <Button size="sm" className="w-full gap-1.5" onClick={onPay}>
           <Check className="size-3.5" /> Marcar como pago
         </Button>
-      )}
+      ))}
     </div>
   );
 }

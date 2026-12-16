@@ -13,6 +13,7 @@ import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { periodoKey } from "@/lib/finance/monthMap";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
+import { parcelaDoMes } from "@/lib/finance/debts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -382,17 +383,20 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
       </Section>
     );
   return (
-    <Section title="Fatura dos cartões" description="Anterior + compras do mês = fatura atual.">
+    <Section title="Fatura dos cartões" description="Fatura anterior a pagar e compras realizadas no mês.">
       {/* Mobile: lista em cards (sem overflow horizontal) */}
       <div className="grid gap-2 md:hidden">
         {state.cartoes.map((card) => {
-          const { inicial, total, calculado } = cardInvoiceAtual(state, mes, card.id);
-          const pago = state.meses[mes].invoices.find((i) => i.cardId === card.id)?.valorPago ?? 0;
+          const { inicial, novasCompras, pago, calculado } = cardInvoiceAtual(state, mes, card.id);
+          const restanteAnterior = Math.max(inicial - pago, 0);
           return (
             <div key={card.id} className="rounded-lg border border-border/70 bg-surface/50 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{card.nome}</span>
-                <MoneyText value={total} />
+                <div className="text-right">
+                  <span className="text-[10px] text-muted-foreground block">Compras do mês</span>
+                  <MoneyText value={novasCompras} />
+                </div>
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <div>
@@ -407,6 +411,9 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
                   ) : (
                     <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
                   )}
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    Resta: <MoneyText value={restanteAnterior} tone={restanteAnterior > 0 ? "bad" : "muted"} />
+                  </div>
                 </div>
                 <div>
                   <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Pago</div>
@@ -424,15 +431,16 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
           <thead>
             <tr className="border-b border-border">
               <HeadCell>Cartão</HeadCell>
-              <HeadCell align="right">Anterior</HeadCell>
-              <HeadCell align="right">Atual</HeadCell>
+              <HeadCell align="right">Fatura anterior</HeadCell>
               <HeadCell align="right">Pago</HeadCell>
+              <HeadCell align="right">Restante anterior</HeadCell>
+              <HeadCell align="right">Compras do mês</HeadCell>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
             {state.cartoes.map((card) => {
-              const { inicial, total, calculado } = cardInvoiceAtual(state, mes, card.id);
-              const pago = state.meses[mes].invoices.find((i) => i.cardId === card.id)?.valorPago ?? 0;
+              const { inicial, novasCompras, pago, calculado } = cardInvoiceAtual(state, mes, card.id);
+              const restanteAnterior = Math.max(inicial - pago, 0);
               return (
                 <tr key={card.id}>
                   <td className="px-2 py-1 text-sm">{card.nome}</td>
@@ -446,9 +454,14 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
                       <NumberCell value={inicial} onChange={(n) => setFaturaInicial(card.id, mes, n)} />
                     )}
                   </td>
-                  <td className="px-2 py-2 text-right"><MoneyText value={total} /></td>
                   <td className="px-1 py-1">
                     <NumberCell value={pago} onChange={(n) => setInvoicePago(mes, card.id, n)} />
+                  </td>
+                  <td className="px-2 py-2 text-right">
+                    <MoneyText value={restanteAnterior} tone={restanteAnterior > 0 ? "bad" : "muted"} />
+                  </td>
+                  <td className="px-2 py-2 text-right font-medium">
+                    <MoneyText value={novasCompras} />
                   </td>
                 </tr>
               );
@@ -459,6 +472,7 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
     </Section>
   );
 }
+
 
 function ContribuicoesBlock({ mes }: { mes: MonthKey }) {
   const { state, addContribution, updateContribution, removeContribution } = useFinance();
@@ -578,17 +592,17 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
       .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo)
       .reduce((a, l) => a + l.valor, 0);
 
-  // Puxado automaticamente da Bola de Neve: toda dívida ainda em aberto,
-  // ou que teve pagamento registrado neste mês (mesmo já quitada depois).
-  // Fonte única de verdade = state.snowball — não existe mais dívida "avulsa".
+  // Puxado da Bola de Neve. A parcela do mês vem da mesma regra da API (debts.ts):
+  // só conta parcela com vencimento neste mês; sem parcela no mês mostra R$ 0.
   const snowballRows = state.snowball
     .filter((d) => d.valorAtual > 0 || pagoNoPeriodo(d) > 0)
     .sort((a, b) => a.valorAtual - b.valorAtual)
     .map((d) => ({
       debt: d,
-      parcela: d.prazoMeses && d.prazoMeses > 0 ? d.valorInicial / d.prazoMeses : (d.minMensal ?? 0),
+      parcela: parcelaDoMes(d, state.ano, mes),
       pago: pagoNoPeriodo(d),
     }));
+
 
   const totalLinhas = snowballRows.length;
 
@@ -615,7 +629,7 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
   return (
     <Section
       title="Dívidas a pagar"
-      description="Puxadas direto da Bola de Neve — clique no valor pra marcar como pago. Não sabe todos os detalhes ainda? Use o cadastro rápido."
+      description="Apenas dívidas com parcela com vencimento neste mês afetam o saldo estimado. Dívidas a organizar continuam acompanhadas na Bola de Neve."
       action={
         <Button size="sm" variant="outline" onClick={() => setShowQuickAdd((v) => !v)}>
           <Plus className="size-3.5" /> Cadastro rápido
@@ -700,7 +714,9 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                     <button
                       type="button"
                       onClick={() => registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` })}
-                      className="num h-8 shrink-0 rounded-md border border-dashed border-border/80 bg-surface px-3 text-right text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                      disabled={parcela <= 0}
+                      title={parcela <= 0 ? "Sem parcela com vencimento neste mês" : undefined}
+                      className="num h-8 shrink-0 disabled:cursor-not-allowed disabled:opacity-50 rounded-md border border-dashed border-border/80 bg-surface px-3 text-right text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                     >
                       marcar pago
                     </button>
@@ -750,7 +766,9 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                         <button
                           type="button"
                           onClick={() => registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` })}
-                          className="num h-9 w-full rounded-md border border-dashed border-border/80 bg-surface px-2 text-right text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                          disabled={parcela <= 0}
+                          title={parcela <= 0 ? "Sem parcela com vencimento neste mês" : undefined}
+                          className="num h-9 w-full disabled:cursor-not-allowed disabled:opacity-50 rounded-md border border-dashed border-border/80 bg-surface px-2 text-right text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                         >
                           marcar pago
                         </button>

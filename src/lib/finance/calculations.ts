@@ -5,7 +5,8 @@
 
 import type { FinanceState, MonthKey, SnowballDebt } from "./types";
 import { MONTHS, parcelaOf } from "./types";
-import { monthSummary } from "./store";
+import { monthSummary } from "./summary";
+import { parcelaDoMes } from "./debts";
 
 // ============= Juros compostos =============
 
@@ -240,8 +241,19 @@ export function calcHealthScore(
 
 // ============= Projeção 12 meses =============
 
+export interface PremissasProjecao {
+  temBaseSuficiente: boolean;
+  entradasRecorrentes: number;
+  recorrenciasSaida: number;
+  /** Soma das parcelas de dívida COM VENCIMENTO nos meses projetados (não é valor mensal fixo). */
+  dividasParcelas: number;
+  /** Saídas recorrentes por mês (as parcelas de dívida variam por mês e ficam em dividasParcelas). */
+  saidasConhecidas: number;
+  motivoSemBase?: string;
+}
+
 export interface PontoProjecao {
-  mes: string; // "Jul/26"
+  mes: string;
   mesKey: MonthKey;
   ano: number;
   entradas: number;
@@ -249,89 +261,126 @@ export interface PontoProjecao {
   saldoMes: number;
   saldoAcumulado: number;
   fonte: "real" | "projetado";
+  detalhes?: {
+    recorrenciasEntrada: number;
+    recorrenciasSaida: number;
+    dividasParcelas: number;
+  };
+}
+
+export interface ResultadoProjecao {
+  pontos: PontoProjecao[];
+  premissas: PremissasProjecao;
 }
 
 /**
- * Projeção baseada em:
- *   - Meses passados: valores reais
- *   - Mês atual: real acumulado
- *   - Meses futuros: média dos últimos 3 meses reais + recorrências ativas
+ * Projeção prudente dos próximos meses:
+ * - Meses passados e atual: dados reais consolidados (não extrapola entradas avulsas como empréstimos).
+ * - Meses futuros: usa estritamente recorrências ativas e parcelas de dívidas conhecidas.
+ * - Se não houver recorrências nem dívidas cadastradas, sinaliza semBaseSuficiente.
  */
-export function projetar12Meses(state: FinanceState): PontoProjecao[] {
-  const hoje = new Date();
+export function projetar12Meses(state: FinanceState, hoje: Date = new Date()): ResultadoProjecao {
   const mesAtualIdx = hoje.getMonth();
   const anoAtual = hoje.getFullYear();
 
-  // Coleta últimos meses reais (com entrada ou saída > 0)
-  const reais: { entradas: number; saidas: number }[] = [];
-  for (let i = 0; i <= mesAtualIdx; i++) {
-    const m = MONTHS[i].key;
-    const s = monthSummary(state, m);
-    if (s.entradaReal > 0 || s.saidaRealTotal > 0) {
-      reais.push({ entradas: s.entradaReal, saidas: s.saidaRealTotal });
-    }
-  }
-
-  // Média para projeção — últimos 3 meses ou média disponível
-  const base = reais.slice(-3);
-  const mediaEntrada = base.length ? base.reduce((a, b) => a + b.entradas, 0) / base.length : 0;
-  const mediaSaida = base.length ? base.reduce((a, b) => a + b.saidas, 0) / base.length : 0;
-
-  // Recorrências ativas — soma como base mínima
+  // 1. Entradas recorrentes cadastradas
   const recEntradas = state.recorrencias
     .filter((r) => r.ativo && r.tipo === "entrada")
     .reduce((a, b) => a + b.valor, 0);
+
+  // 2. Saídas recorrentes cadastradas
   const recSaidas = state.recorrencias
     .filter((r) => r.ativo && r.tipo === "saida")
     .reduce((a, b) => a + b.valor, 0);
 
-  const projEntrada = Math.max(mediaEntrada, recEntradas);
-  const projSaida = Math.max(mediaSaida, recSaidas);
+  // 3. Parcelas de dívida: só entram nos meses em que a parcela tem vencimento
+  // (regra única em debts.ts). Nunca o saldo total. O saldo restante de cada
+  // dívida vai caindo conforme as parcelas projetadas, então a última parcela
+  // é limitada ao que ainda falta.
+  const restante = new Map<string, number>(
+    state.snowball.filter((d) => d.valorAtual > 0).map((d) => [d.id, d.valorAtual]),
+  );
+  const parcelasDividas = (ano: number, mesKey: MonthKey): number => {
+    let total = 0;
+    for (const d of state.snowball) {
+      const falta = restante.get(d.id) ?? 0;
+      if (falta <= 0) continue;
+      const p = Math.min(parcelaDoMes(d, ano, mesKey), falta);
+      if (p <= 0) continue;
+      restante.set(d.id, falta - p);
+      total += p;
+    }
+    return total;
+  };
 
-  const pontos: PontoProjecao[] = [];
-  let saldoAcum = 0;
-
+  // Meses em ordem cronológica (as parcelas dependem do saldo restante).
+  const meses = [];
   for (let offset = -5; offset <= 6; offset++) {
     const d = new Date(anoAtual, mesAtualIdx + offset, 1);
     const idx = d.getMonth();
     const ano = d.getFullYear();
-    const mesKey = MONTHS[idx].key;
+    meses.push({ idx, ano, mesKey: MONTHS[idx].key, real: ano === state.ano && offset <= 0 });
+  }
+  const dividasDoMes = meses.map((m) => (m.real ? 0 : parcelasDividas(m.ano, m.mesKey)));
+  const dividasParcelas = dividasDoMes.reduce((a, b) => a + b, 0);
 
+  // Base suficiente requer pelo menos alguma recorrência ou parcela de dívida com vencimento
+  const temBaseSuficiente = recEntradas > 0 || recSaidas > 0 || dividasParcelas > 0;
+
+  const premissas: PremissasProjecao = {
+    temBaseSuficiente,
+    entradasRecorrentes: recEntradas,
+    recorrenciasSaida: recSaidas,
+    dividasParcelas,
+    saidasConhecidas: recSaidas,
+    motivoSemBase: !temBaseSuficiente
+      ? "Nenhuma recorrência ativa ou dívida com parcela cadastrada para projetar os próximos meses com segurança."
+      : undefined,
+  };
+
+  const pontos: PontoProjecao[] = [];
+  let saldoAcum = 0;
+
+  meses.forEach((m, i) => {
     let entradas = 0;
     let saidas = 0;
     let fonte: PontoProjecao["fonte"] = "projetado";
 
-    if (ano === state.ano && offset <= 0) {
-      const s = monthSummary(state, mesKey);
+    // Mês passado ou mês corrente do ano ativo: usa números reais do mês
+    if (m.real) {
+      const s = monthSummary(state, m.mesKey);
       entradas = s.entradaReal;
       saidas = s.saidaRealTotal;
-      if (entradas > 0 || saidas > 0) fonte = "real";
-      else {
-        entradas = projEntrada;
-        saidas = projSaida;
-      }
+      fonte = "real";
     } else {
-      entradas = projEntrada;
-      saidas = projSaida;
+      // Meses futuros: recorrências conhecidas + parcelas de dívida com vencimento no mês
+      entradas = recEntradas;
+      saidas = recSaidas + dividasDoMes[i];
     }
 
     const saldoMes = entradas - saidas;
     saldoAcum += saldoMes;
 
     pontos.push({
-      mes: `${MONTHS[idx].short}/${String(ano).slice(-2)}`,
-      mesKey,
-      ano,
+      mes: `${MONTHS[m.idx].short}/${String(m.ano).slice(-2)}`,
+      mesKey: m.mesKey,
+      ano: m.ano,
       entradas,
       saidas,
       saldoMes,
       saldoAcumulado: saldoAcum,
       fonte,
+      detalhes: {
+        recorrenciasEntrada: recEntradas,
+        recorrenciasSaida: recSaidas,
+        dividasParcelas: dividasDoMes[i],
+      },
     });
-  }
+  });
 
-  return pontos;
+  return { pontos, premissas };
 }
+
 
 // ============= Comparador de estratégia: Bola de Neve vs Avalanche =============
 

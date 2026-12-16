@@ -22,10 +22,11 @@ describe("cálculo do mês (mesmo da tela)", () => {
   });
 
   test("estimado soma essenciais, não essenciais, fatura e dívidas", () => {
-    expect(s.cardFaturaEstimada).toBe(150); // fatura inicial 100 + compra de 50
+    expect(s.cardFaturaEstimada).toBe(100); // apenas fatura anterior a liquidar (compras já entram nas categorias)
     expect(s.dividasEstimado).toBe(200);
-    expect(s.saidaEstimadaTotal).toBe(1600 + 300 + 150 + 200);
-    expect(s.saldoEstimado).toBe(750);
+    expect(s.saidaEstimadaTotal).toBe(1600 + 300 + 100 + 200);
+    expect(s.saldoEstimado).toBe(800);
+
   });
 });
 

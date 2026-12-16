@@ -1,4 +1,5 @@
-import { parcelaOf, type FinanceState, type MonthKey } from "./types";
+import { type FinanceState, type MonthKey } from "./types";
+import { dividasEstimadoDoMes } from "./debts";
 import { MONTHS } from "./types";
 import { periodoKey } from "./monthMap";
 
@@ -24,15 +25,11 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
   const naoEssEstimado = md.naoEssenciais.reduce((a, b) => a + (b.estimado || 0), 0);
-  const dividasEstimado = state.snowball
-    .filter(
-      (d) =>
-        d.valorAtual > 0 ||
-        d.lancamentos.some(
-          (l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo,
-        ),
-    )
-    .reduce((a, d) => a + parcelaOf(d), 0);
+  // Dívida só entra no estimado do mês pela parcela com vencimento NESTE mês
+  // (regra única em debts.ts). Sem parcela no mês = 0; o saldo total fica na
+  // Bola de Neve e nunca entra aqui.
+  const dividasEstimado = dividasEstimadoDoMes(state.snowball, state.ano, mes);
+
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 
   const txByCat: Record<string, number> = {};
@@ -63,9 +60,9 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const dividasPagas = lancamentosPagamentoDoMes.reduce((a, l) => a + l.valor, 0);
   const contribFeitas = md.contributions.reduce((a, b) => a + (b.valorPosto || 0), 0);
 
-  const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {
-    const { total } = cardInvoiceAtual(state, mes, card.id);
-    return acc + total;
+    const cardFaturaEstimada = state.cartoes.reduce((acc, card) => {
+    const { inicial } = cardInvoiceAtual(state, mes, card.id);
+    return acc + inicial;
   }, 0);
 
   const saidaEstimadaTotal =

@@ -338,13 +338,16 @@ export interface SnowballDebt {
 }
 
 /**
- * Parcela mensal de uma dívida da Bola de Neve: valorInicial/prazoMeses quando
- * há prazo definido, senão cai pra minMensal, senão 0 (dívida "a organizar"
- * sem nenhuma referência de valor mensal ainda).
+ * Valor da parcela do PLANO de uma dívida da Bola de Neve (não diz em que mês ela vence):
+ * - Só gera valor se houver prazo/parcelamento formal OU valor mínimo mensal acordado explicitamente.
+ * - NUNCA usa o saldo total da dívida como parcela padrão.
+ * Para saber quanto entra no estimado de um mês, use `parcelaDoMes` (debts.ts).
  */
-export function parcelaOf(d: Pick<SnowballDebt, "valorInicial" | "prazoMeses" | "minMensal">): number {
+export function parcelaOf(d: Pick<SnowballDebt, "valorInicial" | "prazoMeses" | "minMensal" | "aOrganizar">): number {
+  if (d.aOrganizar) return 0;
   if (d.prazoMeses && d.prazoMeses > 0) return d.valorInicial / d.prazoMeses;
-  return d.minMensal ?? 0;
+  if (d.minMensal && d.minMensal > 0) return d.minMensal;
+  return 0;
 }
 
 
