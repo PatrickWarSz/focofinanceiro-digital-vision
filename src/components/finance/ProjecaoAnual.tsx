@@ -8,31 +8,61 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { TrendingUp } from "lucide-react";
-import type { PontoProjecao } from "@/lib/finance/calculations";
+import { TrendingUp, AlertCircle, Info } from "lucide-react";
+import type { ResultadoProjecao, PontoProjecao } from "@/lib/finance/calculations";
 import { formatBRL } from "@/lib/finance/format";
 
-export function ProjecaoAnual({ pontos }: { pontos: PontoProjecao[] }) {
+export function ProjecaoAnual({ resultado }: { resultado: ResultadoProjecao }) {
+  const { pontos, premissas } = resultado;
+
+  if (!premissas.temBaseSuficiente) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface/50 p-8 text-center">
+        <div className="mb-2 grid size-10 place-items-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+          <AlertCircle className="size-5" />
+        </div>
+        <h4 className="text-sm font-semibold text-foreground">Sem base suficiente para projetar</h4>
+        <p className="mt-1 max-w-md text-xs text-muted-foreground">
+          Para não gerar projeções irreais a partir de entradas avulsas ou parciais, o sistema projeta o futuro com base em receitas recorrentes, compromissos e parcelas de dívidas.
+        </p>
+        <p className="mt-2 text-xs font-medium text-primary">
+          Cadastre suas entradas/saídas fixas em Configurações ou Dívidas na Bola de Neve.
+        </p>
+      </div>
+    );
+  }
+
   const primeiroProjetado = pontos.findIndex((p) => p.fonte === "projetado");
-  const linhaCorte =
-    primeiroProjetado > 0 ? pontos[primeiroProjetado - 1].mes : undefined;
+  const linhaCorte = primeiroProjetado > 0 ? pontos[primeiroProjetado - 1].mes : undefined;
 
   const final = pontos[pontos.length - 1];
   const inicial = pontos[0];
   const variacao = final.saldoAcumulado - inicial.saldoAcumulado;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="inline-flex items-center gap-2 rounded-md bg-primary/10 px-2.5 py-1.5 text-primary">
-          <TrendingUp className="size-3.5" />
-          <span className="font-medium">
-            Projeção baseada nos últimos meses reais + recorrências ativas
-          </span>
+    <div className="space-y-4">
+      {/* Resumo e Premissas */}
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between text-xs">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <TrendingUp className="size-3.5 text-primary" />
+            <span>Premissas da projeção futura:</span>
+          </div>
+          <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5">
+            <span>Entradas recorrentes: <strong className="text-foreground">{formatBRL(premissas.entradasRecorrentes)}/mês</strong></span>
+            <span>·</span>
+            <span>Saídas recorrentes: <strong className="text-foreground">{formatBRL(premissas.recorrenciasSaida)}/mês</strong></span>
+            {premissas.dividasParcelas > 0 && (
+              <>
+                <span>·</span>
+                <span>Parcelas dívidas: <strong className="text-foreground">{formatBRL(premissas.dividasParcelas)}/mês</strong></span>
+              </>
+            )}
+          </div>
         </div>
-        <div className="text-muted-foreground">
-          Em <strong className="text-foreground">{final.mes}</strong> você deve
-          ter{" "}
+
+        <div className="text-muted-foreground sm:text-right border-t sm:border-t-0 pt-2 sm:pt-0">
+          Saldo projetado em <strong className="text-foreground">{final.mes}</strong>:{" "}
           <strong
             className={
               final.saldoAcumulado >= 0
@@ -41,18 +71,14 @@ export function ProjecaoAnual({ pontos }: { pontos: PontoProjecao[] }) {
             }
           >
             {formatBRL(final.saldoAcumulado)}
-          </strong>{" "}
-          acumulado ({variacao >= 0 ? "+" : ""}
-          {formatBRL(variacao)} vs início)
+          </strong>
         </div>
       </div>
 
+      {/* Gráfico */}
       <div className="h-72 w-full">
         <ResponsiveContainer>
-          <AreaChart
-            data={pontos}
-            margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
-          >
+          <AreaChart data={pontos} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
             <defs>
               <linearGradient id="saldoGrad" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#2563EB" stopOpacity={0.35} />
@@ -60,17 +86,11 @@ export function ProjecaoAnual({ pontos }: { pontos: PontoProjecao[] }) {
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" />
-            <XAxis
-              dataKey="mes"
-              stroke="var(--color-muted-foreground)"
-              fontSize={11}
-            />
+            <XAxis dataKey="mes" stroke="var(--color-muted-foreground)" fontSize={11} />
             <YAxis
               stroke="var(--color-muted-foreground)"
               fontSize={11}
-              tickFormatter={(v: number) =>
-                v.toLocaleString("pt-BR", { notation: "compact" })
-              }
+              tickFormatter={(v: number) => v.toLocaleString("pt-BR", { notation: "compact" })}
             />
             <Tooltip
               contentStyle={{
@@ -81,11 +101,11 @@ export function ProjecaoAnual({ pontos }: { pontos: PontoProjecao[] }) {
               }}
               formatter={(v: number, name) => [
                 formatBRL(v),
-                name === "saldoAcumulado" ? "Acumulado" : name,
+                name === "saldoAcumulado" ? "Saldo Acumulado" : name,
               ]}
               labelFormatter={(l, p) => {
                 const src = p?.[0]?.payload as PontoProjecao | undefined;
-                return `${l} ${src?.fonte === "real" ? "· real" : "· projetado"}`;
+                return `${l} (${src?.fonte === "real" ? "Dado Real" : "Projetado Conhecido"})`;
               }}
             />
             {linhaCorte && (
@@ -94,7 +114,7 @@ export function ProjecaoAnual({ pontos }: { pontos: PontoProjecao[] }) {
                 stroke="var(--color-muted-foreground)"
                 strokeDasharray="4 4"
                 label={{
-                  value: "hoje",
+                  value: "Divisão Real / Projeção",
                   fill: "var(--color-muted-foreground)",
                   fontSize: 10,
                   position: "insideTopRight",
@@ -112,12 +132,12 @@ export function ProjecaoAnual({ pontos }: { pontos: PontoProjecao[] }) {
         </ResponsiveContainer>
       </div>
 
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
-        A linha pontilhada marca <strong>hoje</strong>. À esquerda é o que
-        realmente aconteceu; à direita é a projeção assumindo que você mantenha
-        o padrão dos últimos 3 meses e cumpra as recorrências ativas. Meta,
-        aporte extra ou controle de dívidas mudam essa curva pra melhor.
-      </p>
+      <div className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
+        <Info className="size-3.5 shrink-0 mt-0.5 text-primary" />
+        <p>
+          Meses à esquerda da linha pontilhada são <strong>valores reais apurados</strong>. Meses à direita consideram <strong>somente compromissos e receitas recorrentes fixas</strong>, sem estender receitas extraordinárias temporárias.
+        </p>
+      </div>
     </div>
   );
 }

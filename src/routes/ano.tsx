@@ -24,7 +24,6 @@ import { ArrowRight, Settings, Sparkles, TrendingUp } from "lucide-react";
 import { ProjecaoAnual } from "@/components/finance/ProjecaoAnual";
 import { projetar12Meses } from "@/lib/finance/calculations";
 
-
 export const Route = createFileRoute("/ano")({
   head: () => ({
     meta: [
@@ -69,6 +68,20 @@ function DashboardPage() {
   const totalDividas = rows.reduce((a, b) => a + b.dividas, 0);
   const totalContrib = rows.reduce((a, b) => a + b.contrib, 0);
 
+  // Considera apenas meses com dados reais apurados (ignora meses zerados/futuros)
+  const mesesComMovimento = rows.filter((r) => r.entradaReal > 0 || r.saidaReal > 0);
+  const qtdMesesReais = mesesComMovimento.length;
+
+  const mediaEntradaReal = qtdMesesReais > 0 ? totalEntrada / qtdMesesReais : 0;
+  const mediaSaidaReal = qtdMesesReais > 0 ? totalSaida / qtdMesesReais : 0;
+
+  const melhorMes = mesesComMovimento.length > 0
+    ? [...mesesComMovimento].sort((a, b) => b.saldoReal - a.saldoReal)[0]
+    : null;
+  const piorMes = mesesComMovimento.length > 0
+    ? [...mesesComMovimento].sort((a, b) => a.saldoReal - b.saldoReal)[0]
+    : null;
+
   const catTotals = new Map<string, number>();
   for (const m of MONTHS) {
     for (const t of state.meses[m.key].transactions) {
@@ -103,12 +116,26 @@ function DashboardPage() {
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Entradas no ano" value={totalEntrada} tone="primary" />
-        <Stat label="Saídas no ano" value={totalSaida} />
+        <Stat
+          label="Entradas no ano"
+          value={totalEntrada}
+          tone="primary"
+          hint={qtdMesesReais > 0 ? `Média de ${formatBRL(mediaEntradaReal)}/mês (${qtdMesesReais} ${qtdMesesReais === 1 ? "mês apurado" : "meses apurados"})` : "Sem movimentação"}
+        />
+        <Stat
+          label="Saídas no ano"
+          value={totalSaida}
+          hint={qtdMesesReais > 0 ? `Média de ${formatBRL(mediaSaidaReal)}/mês` : "Sem movimentação"}
+        />
         <Stat
           label="Saldo líquido"
           value={totalSaldo}
           tone={totalSaldo >= 0 ? "positive" : "negative"}
+          hint={
+            melhorMes && piorMes
+              ? `Melhor: ${melhorMes.mes} (${formatBRL(melhorMes.saldoReal)}) · Pior: ${piorMes.mes} (${formatBRL(piorMes.saldoReal)})`
+              : undefined
+          }
         />
         <Stat label="Contribuições" value={totalContrib} tone="positive" />
       </div>
@@ -123,7 +150,7 @@ function DashboardPage() {
           </span>
         }
       >
-        <ProjecaoAnual pontos={projetar12Meses(state)} />
+        <ProjecaoAnual resultado={projetar12Meses(state)} />
       </Section>
 
       <Section
@@ -141,8 +168,6 @@ function DashboardPage() {
           <ArrowRight className="size-4 text-primary transition-transform group-hover:translate-x-0.5" />
         </Link>
       </Section>
-
-
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Section title="Entradas vs Saídas" description="Comparação mensal (valor real)." className="lg:col-span-2">
