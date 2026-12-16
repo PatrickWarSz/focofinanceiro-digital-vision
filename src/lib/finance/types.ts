@@ -338,9 +338,10 @@ export interface SnowballDebt {
 }
 
 /**
- * Parcela mensal de uma dívida da Bola de Neve:
+ * Valor da parcela do PLANO de uma dívida da Bola de Neve (não diz em que mês ela vence):
  * - Só gera valor se houver prazo/parcelamento formal OU valor mínimo mensal acordado explicitamente.
- * - NUNCA usa o saldo total da dívida como parcela padrão. Dívida sem parcela definida para o mês tem parcela 0.
+ * - NUNCA usa o saldo total da dívida como parcela padrão.
+ * Para saber quanto entra no estimado de um mês, use `parcelaDoMes` (debts.ts).
  */
 export function parcelaOf(d: Pick<SnowballDebt, "valorInicial" | "prazoMeses" | "minMensal" | "aOrganizar">): number {
   if (d.aOrganizar) return 0;

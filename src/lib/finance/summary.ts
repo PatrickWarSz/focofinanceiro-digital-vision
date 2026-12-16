@@ -1,4 +1,5 @@
-import { parcelaOf, type FinanceState, type MonthKey } from "./types";
+import { type FinanceState, type MonthKey } from "./types";
+import { dividasEstimadoDoMes } from "./debts";
 import { MONTHS } from "./types";
 import { periodoKey } from "./monthMap";
 
@@ -24,14 +25,10 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   const entradaEstimada = md.entradas.reduce((a, b) => a + (b.estimado || 0), 0);
   const essencialEstimado = md.essenciais.reduce((a, b) => a + (b.estimado || 0), 0);
   const naoEssEstimado = md.naoEssenciais.reduce((a, b) => a + (b.estimado || 0), 0);
-  // Dívida no estimado do mês só entra se houver parcela/compromisso com vencimento
-  // explicitamente definido para o período. Sem parcela acordada no mês, o estimado é 0.
-  const dividasEstimado = state.snowball
-    .filter((d) => d.valorAtual > 0)
-    .reduce((a, d) => {
-      const p = parcelaOf(d);
-      return a + (p > 0 ? p : 0);
-    }, 0);
+  // Dívida só entra no estimado do mês pela parcela com vencimento NESTE mês
+  // (regra única em debts.ts). Sem parcela no mês = 0; o saldo total fica na
+  // Bola de Neve e nunca entra aqui.
+  const dividasEstimado = dividasEstimadoDoMes(state.snowball, state.ano, mes);
 
   const contribEstimada = md.contributions.reduce((a, b) => a + (b.estimado || 0), 0);
 

@@ -15,7 +15,8 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { useFinance } from "@/lib/finance/store";
-import { MONTHS, parcelaOf } from "@/lib/finance/types";
+import { MONTHS } from "@/lib/finance/types";
+import { parcelaDoMes } from "@/lib/finance/debts";
 import { formatBRL, uid } from "@/lib/finance/format";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -116,7 +117,10 @@ function CalendarioPage() {
       const dia = d.dataInicio
         ? Math.min(Math.max(new Date(d.dataInicio).getDate(), 1), daysInMonth)
         : 10;
-      const parcela = parcelaOf(d);
+      // Parcela com vencimento neste mês (regra única em debts.ts). Sem parcela no mês
+      // e sem pagamento registrado: não aparece, para não somar R$ 0 nem o saldo da dívida.
+      const parcela = parcelaDoMes(d, ano, mesKey);
+      if (!pago && parcela <= 0) continue;
       out.push({
         id: `snow-${d.id}`,
         source: "snowball",
@@ -151,7 +155,8 @@ function CalendarioPage() {
     if (b.source === "snowball") {
       const debt = state.snowball.find((d) => d.id === b.sourceId);
       if (!debt) return;
-      const parcela = parcelaOf(debt);
+      const parcela = parcelaDoMes(debt, ano, mesKey);
+      if (parcela <= 0) return;
       registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` });
     } else {
       setState((s) => {

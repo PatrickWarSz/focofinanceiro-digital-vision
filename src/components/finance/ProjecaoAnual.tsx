@@ -55,7 +55,7 @@ export function ProjecaoAnual({ resultado }: { resultado: ResultadoProjecao }) {
             {premissas.dividasParcelas > 0 && (
               <>
                 <span>·</span>
-                <span>Parcelas dívidas: <strong className="text-foreground">{formatBRL(premissas.dividasParcelas)}/mês</strong></span>
+                <span>Parcelas de dívidas com vencimento no período: <strong className="text-foreground">{formatBRL(premissas.dividasParcelas)}</strong></span>
               </>
             )}
           </div>

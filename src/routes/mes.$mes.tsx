@@ -13,6 +13,7 @@ import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { periodoKey } from "@/lib/finance/monthMap";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
+import { parcelaDoMes } from "@/lib/finance/debts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -591,14 +592,14 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
       .filter((l) => l.tipo === "pagamento" && l.dataLancamento.slice(0, 7) === periodo)
       .reduce((a, l) => a + l.valor, 0);
 
-  // Puxado da Bola de Neve: dívida só entra com parcela no mês se tiver
-  // parcela/prazo formal configurado. Dívidas sem vencimento no mês mostram parcela R$ 0.
+  // Puxado da Bola de Neve. A parcela do mês vem da mesma regra da API (debts.ts):
+  // só conta parcela com vencimento neste mês; sem parcela no mês mostra R$ 0.
   const snowballRows = state.snowball
     .filter((d) => d.valorAtual > 0 || pagoNoPeriodo(d) > 0)
     .sort((a, b) => a.valorAtual - b.valorAtual)
     .map((d) => ({
       debt: d,
-      parcela: parcelaOf(d),
+      parcela: parcelaDoMes(d, state.ano, mes),
       pago: pagoNoPeriodo(d),
     }));
 
@@ -713,7 +714,9 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                     <button
                       type="button"
                       onClick={() => registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` })}
-                      className="num h-8 shrink-0 rounded-md border border-dashed border-border/80 bg-surface px-3 text-right text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                      disabled={parcela <= 0}
+                      title={parcela <= 0 ? "Sem parcela com vencimento neste mês" : undefined}
+                      className="num h-8 shrink-0 disabled:cursor-not-allowed disabled:opacity-50 rounded-md border border-dashed border-border/80 bg-surface px-3 text-right text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                     >
                       marcar pago
                     </button>
@@ -763,7 +766,9 @@ function DividasBlock({ mes }: { mes: MonthKey }) {
                         <button
                           type="button"
                           onClick={() => registrarLancamentoDivida({ dividaId: debt.id, tipo: "pagamento", valor: parcela, data: `${periodo}-01` })}
-                          className="num h-9 w-full rounded-md border border-dashed border-border/80 bg-surface px-2 text-right text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                          disabled={parcela <= 0}
+                          title={parcela <= 0 ? "Sem parcela com vencimento neste mês" : undefined}
+                          className="num h-9 w-full disabled:cursor-not-allowed disabled:opacity-50 rounded-md border border-dashed border-border/80 bg-surface px-2 text-right text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
                         >
                           marcar pago
                         </button>

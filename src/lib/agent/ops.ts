@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { parcelaOf, type FinanceState, type SnowballDebt } from "../finance/types";
+import { parcelaDoMes } from "../finance/debts";
+import type { FinanceState, SnowballDebt } from "../finance/types";
 import {
   AgentError,
   chamar,
@@ -12,7 +13,7 @@ import {
   type AgentDeps,
   type AgentResult,
 } from "./core";
-import { lancamentoOut, r2 } from "./month";
+import { lancamentoOut, mesDeData, r2 } from "./month";
 import {
   categoriaPadraoAporte,
   categoriaPadraoDivida,
@@ -219,6 +220,7 @@ function ordemBolaDeNeve(lista: SnowballDebt[]): SnowballDebt[] {
 export function dividasOut(state: FinanceState, periodo: string) {
   const ordenadas = ordemBolaDeNeve(state.snowball);
   const foco = ordenadas.find((d) => d.valorAtual > 0) ?? null;
+  const { ano: anoPeriodo, mes: mesPeriodo } = mesDeData(`${periodo}-01`);
   const lista = ordenadas.map((d) => {
     const pagamentos = d.lancamentos
       .filter((l) => l.tipo === "pagamento")
@@ -232,7 +234,8 @@ export function dividasOut(state: FinanceState, periodo: string) {
       situacao: d.valorAtual === 0 ? "quitada" : d.aOrganizar ? "a_organizar" : emAcordo ? "em_acordo" : "em_aberto",
       saldo_inicial: r2(d.valorInicial),
       saldo_atual: r2(d.valorAtual),
-      parcela_estimada: r2(parcelaOf(d)),
+      // parcela com vencimento no período consultado; sem parcela no mês = 0 (o saldo fica em saldo_atual)
+      parcela_estimada: r2(parcelaDoMes(d, anoPeriodo, mesPeriodo)),
       pago_no_mes: r2(pagoNoMes),
       ultimo_pagamento: pagamentos[0] ? { data: pagamentos[0].dataLancamento, valor: r2(pagamentos[0].valor) } : null,
       acordo: emAcordo

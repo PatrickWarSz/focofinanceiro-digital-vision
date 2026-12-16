@@ -1,6 +1,7 @@
 import { monthSummary, cardInvoiceAtual } from "../finance/summary";
 import { periodoKey, numberToMonthKey } from "../finance/monthMap";
-import { parcelaOf, type CategoryGroup, type FinanceState, type MonthKey, type Transaction } from "../finance/types";
+import { parcelaDoMes } from "../finance/debts";
+import type { CategoryGroup, FinanceState, MonthKey, Transaction } from "../finance/types";
 
 export const r2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -112,17 +113,16 @@ export function mesCompleto(state: FinanceState, mes: MonthKey) {
     })
     .filter(({ d, pagoNoMes }) => d.valorAtual > 0 || pagoNoMes > 0)
     .map(({ d, pagoNoMes }) => {
-      const parcela = parcelaOf(d);
       return {
         id: d.id,
         nome: d.nome,
         saldo_atual: r2(d.valorAtual),
-        // Nunca usa o saldo total como parcela padrão: sem parcela definida para o mês = 0
-        parcela_estimada: r2(parcela),
+        // Parcela com vencimento neste mês (mesma regra da tela). Sem parcela no mês = 0;
+        // o saldo total aparece em saldo_atual e nunca vira parcela.
+        parcela_estimada: r2(parcelaDoMes(d, state.ano, mes)),
         pago_no_mes: r2(pagoNoMes),
       };
     });
-
 
   const contribuicoes = md.contributions.map((c) => ({
     id: c.id,
