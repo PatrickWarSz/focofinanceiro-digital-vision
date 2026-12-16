@@ -53,18 +53,18 @@ export function mapPgError(error: { code?: string; message: string }): AgentErro
   return new AgentError(502, "erro_no_servidor", "Não foi possível concluir a operação agora. Tente de novo.");
 }
 
-async function chamar<T>(deps: AgentDeps, fn: string, args: Record<string, unknown>): Promise<T> {
+export async function chamar<T>(deps: AgentDeps, fn: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await deps.rpc(fn, args);
   if (error) throw mapPgError(error);
   return data as T;
 }
 
-function hojeBrasilia(deps: AgentDeps): string {
+export function hojeBrasilia(deps: AgentDeps): string {
   if (deps.hoje) return deps.hoje();
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
-async function carregarEstado(deps: AgentDeps, key: string, ano: number) {
+export async function carregarEstado(deps: AgentDeps, key: string, ano: number) {
   const rows = await chamar<FinanceRows>(deps, "finan_agent_snapshot", { p_key: key, p_ano: ano });
   return buildFinanceStateFromRows(ano, rows);
 }
@@ -147,6 +147,9 @@ const dataValida = (s: string) => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 };
 
+export const dinheiroPreprocess = dinheiro;
+export const dataValidaAAAAMMDD = dataValida;
+
 export const lancamentoSchema = z
   .object({
     tipo: z.enum(["entrada", "saida"]),
@@ -187,7 +190,29 @@ function comParcela(descricao: string, atual?: number, total?: number): string {
   return `${descricao} (${atual}/${total})`.slice(0, 160);
 }
 
-const STATUS_POR_CODIGO: Record<string, number> = { idempotency_key_reutilizada: 409 };
+/** Status HTTP para um código de regra devolvido pelo banco. */
+export function statusDoCodigo(codigo: string): number {
+  if (codigo.endsWith("_nao_encontrada") || codigo.endsWith("_nao_encontrado")) return 404;
+  if (
+    codigo === "idempotency_key_reutilizada" ||
+    codigo === "confirmacao_necessaria" ||
+    codigo === "valor_maior_que_saldo" ||
+    codigo === "divida_ja_quitada" ||
+    codigo === "compromisso_ja_pago" ||
+    codigo === "compromisso_cancelado" ||
+    codigo === "lancamento_vinculado"
+  ) {
+    return 409;
+  }
+  return 422;
+}
+
+/** Converte {ok:false,...} do banco em AgentError, preservando os campos extras. */
+export function falhaDoBanco(resp: { codigo?: string; mensagem?: string } & Record<string, unknown>): never {
+  const { ok: _ok, codigo, mensagem, ...resto } = resp;
+  const c = (codigo as string) ?? "erro_desconhecido";
+  throw new AgentError(statusDoCodigo(c), c, (mensagem as string) ?? "Operação recusada.", resto);
+}
 
 export async function agentCriarLancamento(
   deps: AgentDeps,
@@ -236,10 +261,7 @@ export async function agentCriarLancamento(
     },
   });
 
-  if (!resp.ok) {
-    const codigo = resp.codigo ?? "erro_desconhecido";
-    throw new AgentError(STATUS_POR_CODIGO[codigo] ?? 422, codigo, resp.mensagem ?? "Lançamento recusado.");
-  }
+  if (!resp.ok) falhaDoBanco(resp);
 
   // Confirma com o saldo da categoria no planejamento (se a chave também lê).
   const dataLanc = resp.lancamento!.data;

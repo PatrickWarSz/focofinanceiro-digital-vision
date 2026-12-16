@@ -82,13 +82,20 @@ function sugestoes(n: string, lista: CategoriaRef[]): string[] {
     .map((x) => x.nome);
 }
 
+export interface ResolveOpts {
+  /** Restringe os grupos aceitos (ex.: dívida usa essencial/não essencial/pagamento). */
+  grupos?: CategoriaRef["grupo"][];
+}
+
 export function resolveCategoria(
   entrada: string,
   tipo: "entrada" | "saida",
   categorias: CategoriaRef[],
   cartoes: CartaoRef[],
+  opts: ResolveOpts = {},
 ): { ok: true; categoria: CategoriaRef } | Falha {
-  const aceitos = gruposAceitos(tipo);
+  const aceitos = opts.grupos ?? gruposAceitos(tipo);
+  const permitePagamento = aceitos.includes("pagamento");
   const elegiveis = categorias.filter((c) => aceitos.includes(c.grupo));
   const texto = entrada.trim();
 
@@ -109,7 +116,7 @@ export function resolveCategoria(
     if (!c) {
       return { ok: false, status: 422, codigo: "categoria_nao_encontrada", mensagem: "categoria não existe neste workspace." };
     }
-    if (c.grupo === "pagamento") {
+    if (c.grupo === "pagamento" && !permitePagamento) {
       return { ok: false, status: 422, codigo: "categoria_e_forma_de_pagamento", mensagem: MSG_FORMA };
     }
     return aceitos.includes(c.grupo) ? { ok: true, categoria: c } : incompativel(c);
@@ -121,7 +128,7 @@ export function resolveCategoria(
   }
 
   // 2) forma de pagamento disfarçada de categoria
-  if (ehFormaDePagamento(n, categorias, cartoes)) {
+  if (!permitePagamento && ehFormaDePagamento(n, categorias, cartoes)) {
     return {
       ok: false,
       status: 422,
@@ -145,7 +152,9 @@ export function resolveCategoria(
   if (parciais.length > 1) return ambigua(parciais);
 
   // 5) existe, mas em grupo que não combina com o tipo
-  const fora = categorias.find((c) => c.grupo !== "pagamento" && (norm(c.nome) === n || baseNome(c.nome) === n));
+  const fora = categorias.find(
+    (c) => (permitePagamento || c.grupo !== "pagamento") && (norm(c.nome) === n || baseNome(c.nome) === n),
+  );
   if (fora) return incompativel(fora);
 
   return {
@@ -237,4 +246,22 @@ export function resolveFormaPagamento(
     mensagem: `Não conheço a forma de pagamento "${forma}".`,
     extra: { formas_de_pagamento: formas, cartoes: cartoes.map((x) => x.nome) },
   };
+}
+
+/**
+ * Categoria padrão para pagamento de dívida. A tela deixa escolher entre as
+ * categorias de pagamento; aqui preferimos uma categoria de dívida/empréstimo
+ * (essencial) e, se não houver, a primeira de pagamento — como o diálogo da tela.
+ */
+export function categoriaPadraoDivida(categorias: CategoriaRef[]): CategoriaRef | null {
+  const dividas = categorias.find(
+    (c) => c.grupo === "essencial" && /divida|emprestimo|parcela|financiamento/.test(norm(c.nome)),
+  );
+  return dividas ?? categorias.find((c) => c.grupo === "pagamento") ?? null;
+}
+
+/** Categoria padrão de aporte: só se houver exatamente uma de contribuição. */
+export function categoriaPadraoAporte(categorias: CategoriaRef[]): CategoriaRef | null {
+  const lista = categorias.filter((c) => c.grupo === "contribuicao");
+  return lista.length === 1 ? lista[0] : null;
 }
