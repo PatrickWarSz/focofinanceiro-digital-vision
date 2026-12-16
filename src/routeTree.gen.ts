@@ -10,14 +10,17 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AgentesRouteImport } from './routes/agentes'
 import { Route as AnoRouteImport } from './routes/ano'
 import { Route as CalendarioRouteImport } from './routes/calendario'
 import { Route as CoachRouteImport } from './routes/coach'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as DividasRouteImport } from './routes/dividas'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as MaisRouteImport } from './routes/mais'
 import { Route as MetasRouteImport } from './routes/metas'
 import { Route as PainelDecisaoRouteImport } from './routes/painel-decisao'
+import { Route as ApiMcpRouteImport } from './routes/api.mcp'
 import { Route as MesMesRouteImport } from './routes/mes.$mes'
 import { Route as ApiAgentCategoriasRouteImport } from './routes/api.agent.categorias'
 import { Route as ApiAgentCompromissosRouteImport } from './routes/api.agent.compromissos'
@@ -36,6 +39,11 @@ import { Route as ApiAgentMetasIdContribuicaoRouteImport } from './routes/api.ag
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgentesRoute = AgentesRouteImport.update({
+  id: '/agentes',
+  path: '/agentes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AnoRoute = AnoRouteImport.update({
@@ -63,6 +71,11 @@ const DividasRoute = DividasRouteImport.update({
   path: '/dividas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MaisRoute = MaisRouteImport.update({
   id: '/mais',
   path: '/mais',
@@ -76,6 +89,11 @@ const MetasRoute = MetasRouteImport.update({
 const PainelDecisaoRoute = PainelDecisaoRouteImport.update({
   id: '/painel-decisao',
   path: '/painel-decisao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MesMesRoute = MesMesRouteImport.update({
@@ -155,14 +173,17 @@ const ApiAgentMetasIdContribuicaoRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/painel-decisao': typeof PainelDecisaoRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/mes/$mes': typeof MesMesRoute
   '/api/agent/categorias': typeof ApiAgentCategoriasRoute
   '/api/agent/compromissos': typeof ApiAgentCompromissosRouteWithChildren
@@ -180,14 +201,17 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/painel-decisao': typeof PainelDecisaoRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/mes/$mes': typeof MesMesRoute
   '/api/agent/categorias': typeof ApiAgentCategoriasRoute
   '/api/agent/compromissos': typeof ApiAgentCompromissosRouteWithChildren
@@ -206,14 +230,17 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
   '/coach': typeof CoachRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/mais': typeof MaisRoute
   '/metas': typeof MetasRoute
   '/painel-decisao': typeof PainelDecisaoRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/mes/$mes': typeof MesMesRoute
   '/api/agent/categorias': typeof ApiAgentCategoriasRoute
   '/api/agent/compromissos': typeof ApiAgentCompromissosRouteWithChildren
@@ -233,14 +260,17 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/agentes'
     | '/ano'
     | '/calendario'
     | '/coach'
     | '/configuracoes'
     | '/dividas'
+    | '/llms.txt'
     | '/mais'
     | '/metas'
     | '/painel-decisao'
+    | '/api/mcp'
     | '/mes/$mes'
     | '/api/agent/categorias'
     | '/api/agent/compromissos'
@@ -258,14 +288,17 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/agentes'
     | '/ano'
     | '/calendario'
     | '/coach'
     | '/configuracoes'
     | '/dividas'
+    | '/llms.txt'
     | '/mais'
     | '/metas'
     | '/painel-decisao'
+    | '/api/mcp'
     | '/mes/$mes'
     | '/api/agent/categorias'
     | '/api/agent/compromissos'
@@ -283,14 +316,17 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/agentes'
     | '/ano'
     | '/calendario'
     | '/coach'
     | '/configuracoes'
     | '/dividas'
+    | '/llms.txt'
     | '/mais'
     | '/metas'
     | '/painel-decisao'
+    | '/api/mcp'
     | '/mes/$mes'
     | '/api/agent/categorias'
     | '/api/agent/compromissos'
@@ -309,14 +345,17 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AgentesRoute: typeof AgentesRoute
   AnoRoute: typeof AnoRoute
   CalendarioRoute: typeof CalendarioRoute
   CoachRoute: typeof CoachRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   DividasRoute: typeof DividasRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   MaisRoute: typeof MaisRoute
   MetasRoute: typeof MetasRoute
   PainelDecisaoRoute: typeof PainelDecisaoRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   MesMesRoute: typeof MesMesRoute
   ApiAgentCategoriasRoute: typeof ApiAgentCategoriasRoute
   ApiAgentCompromissosRoute: typeof ApiAgentCompromissosRouteWithChildren
@@ -334,6 +373,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agentes': {
+      id: '/agentes'
+      path: '/agentes'
+      fullPath: '/agentes'
+      preLoaderRoute: typeof AgentesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ano': {
@@ -371,6 +417,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DividasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/mais': {
       id: '/mais'
       path: '/mais'
@@ -390,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/painel-decisao'
       fullPath: '/painel-decisao'
       preLoaderRoute: typeof PainelDecisaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mes/$mes': {
@@ -545,14 +605,17 @@ const ApiAgentMetasRouteWithChildren = ApiAgentMetasRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AgentesRoute: AgentesRoute,
   AnoRoute: AnoRoute,
   CalendarioRoute: CalendarioRoute,
   CoachRoute: CoachRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   DividasRoute: DividasRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   MaisRoute: MaisRoute,
   MetasRoute: MetasRoute,
   PainelDecisaoRoute: PainelDecisaoRoute,
+  ApiMcpRoute: ApiMcpRoute,
   MesMesRoute: MesMesRoute,
   ApiAgentCategoriasRoute: ApiAgentCategoriasRoute,
   ApiAgentCompromissosRoute: ApiAgentCompromissosRouteWithChildren,

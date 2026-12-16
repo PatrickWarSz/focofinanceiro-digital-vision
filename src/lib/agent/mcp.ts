@@ -1,0 +1,266 @@
+import {
+  AgentError,
+  agentCategorias,
+  agentCriarLancamento,
+  agentMe,
+  agentMes,
+  carregarEstado,
+  hojeBrasilia,
+  type AgentDeps,
+  type AgentResult,
+} from "./core";
+import { agentDividas, agentMetas, agentPagarDivida } from "./ops";
+import { norm } from "./resolve";
+
+// Servidor MCP (Streamable HTTP, sem sessão, respostas JSON) que expõe as mesmas
+// operações da API REST como ferramentas. Sem dependências externas: o protocolo
+// usado aqui é só JSON-RPC 2.0 com initialize, tools/list e tools/call.
+
+export const MCP_VERSOES = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+type Args = Record<string, unknown>;
+
+interface Tool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  somenteLeitura: boolean;
+  run(deps: AgentDeps, key: string, args: Args): Promise<AgentResult>;
+}
+
+const str = (descricao: string) => ({ type: "string", description: descricao });
+const num = (descricao: string) => ({ type: ["number", "string"], description: descricao });
+
+const CAMPOS_LANCAMENTO = {
+  valor: num("Valor em reais, ex.: 38.90 ou \"38,90\"."),
+  categoria: str("Categoria do que foi comprado (nome ou id). NUNCA Pix, Débito ou nome de cartão: isso é forma de pagamento."),
+  descricao: str("Descrição curta, ex.: nome do estabelecimento."),
+  data: str("AAAA-MM-DD. Se omitida, usa hoje (horário de Brasília)."),
+  forma_pagamento: str("Pix, Débito, Dinheiro etc. Use esta OU cartao."),
+  cartao: str("Nome do cartão, para compra no cartão. Use este OU forma_pagamento."),
+  observacao: str("Observação livre (até 500 caracteres)."),
+  parcela_atual: { type: "integer", description: "Número da parcela do mês (junto com parcela_total)." },
+  parcela_total: { type: "integer", description: "Total de parcelas." },
+  idempotency_key: str("OBRIGATÓRIO na prática: chave única da mensagem original, ex.: wa-<id da mensagem>. Reenviar com a mesma chave não duplica."),
+};
+
+function lancamento(tipo: "entrada" | "saida"): Tool["run"] {
+  return (deps, key, args) => {
+    const { tipo: _ignorado, ...resto } = args;
+    return agentCriarLancamento(deps, key, { ...resto, tipo }, null);
+  };
+}
+
+async function resolverDivida(deps: AgentDeps, key: string, entrada: string): Promise<string> {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(entrada)) return entrada;
+  const state = await carregarEstado(deps, key, Number(hojeBrasilia(deps).slice(0, 4)));
+  const n = norm(entrada);
+  const ativas = state.snowball.filter((d) => d.valorAtual > 0);
+  const exatas = ativas.filter((d) => norm(d.nome) === n);
+  const achadas = exatas.length ? exatas : ativas.filter((d) => norm(d.nome).includes(n));
+  if (achadas.length === 1) return achadas[0].id;
+  if (achadas.length > 1) {
+    throw new AgentError(422, "divida_ambigua", "Mais de uma dívida combina com esse nome. Use o id.", {
+      candidatas: achadas.map((d) => ({ id: d.id, nome: d.nome, saldo_atual: d.valorAtual })),
+    });
+  }
+  throw new AgentError(404, "divida_nao_encontrada", `Não encontrei uma dívida em aberto chamada "${entrada}".`, {
+    dividas: ativas.map((d) => d.nome),
+  });
+}
+
+export const FERRAMENTAS: Tool[] = [
+  {
+    name: "listar_categorias",
+    description:
+      "Lista as categorias (com grupo e regra de uso), as formas de pagamento e os cartões do usuário. Chame antes de lançar para escolher a categoria certa.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    somenteLeitura: true,
+    run: (deps, key) => agentCategorias(deps, key),
+  },
+  {
+    name: "lancar_gasto",
+    description:
+      "Registra uma SAÍDA (gasto) no mês do usuário. A categoria é o que foi comprado; Pix/Débito/cartão vão em forma_pagamento ou cartao. Devolve o lançamento e quanto falta na categoria.",
+    inputSchema: {
+      type: "object",
+      properties: CAMPOS_LANCAMENTO,
+      required: ["valor", "categoria", "descricao", "idempotency_key"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: lancamento("saida"),
+  },
+  {
+    name: "lancar_entrada",
+    description: "Registra uma ENTRADA (dinheiro recebido) usando uma categoria de entrada.",
+    inputSchema: {
+      type: "object",
+      properties: CAMPOS_LANCAMENTO,
+      required: ["valor", "categoria", "descricao", "idempotency_key"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: lancamento("entrada"),
+  },
+  {
+    name: "consultar_mes",
+    description:
+      "Planejamento do mês: estimado, real e falta por categoria, fatura dos cartões, dívidas, contribuições, saldos e a lista de lançamentos.",
+    inputSchema: {
+      type: "object",
+      properties: { periodo: str("AAAA-MM. Se omitido, o mês atual.") },
+      additionalProperties: false,
+    },
+    somenteLeitura: true,
+    run: (deps, key, args) => {
+      const periodo = typeof args.periodo === "string" && args.periodo ? args.periodo : hojeBrasilia(deps).slice(0, 7);
+      return agentMes(deps, key, periodo);
+    },
+  },
+  {
+    name: "consultar_dividas",
+    description: "Bola de Neve: dívidas ordenadas do menor para o maior saldo, com parcela, acordo e a dívida foco.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    somenteLeitura: true,
+    run: (deps, key) => agentDividas(deps, key),
+  },
+  {
+    name: "registrar_pagamento_divida",
+    description:
+      "Registra pagamento (ou quitação) de uma dívida. Baixa o saldo na Bola de Neve e lança a saída do mês uma única vez. Informe valor OU quitar=true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        divida: str("Nome ou id da dívida."),
+        valor: num("Valor pago. Não pode passar do saldo."),
+        quitar: { type: "boolean", description: "true para pagar o saldo todo." },
+        data: str("AAAA-MM-DD do pagamento. Padrão: hoje."),
+        categoria: str("Categoria do pagamento. Padrão: a categoria de dívida do usuário."),
+        forma_pagamento: str("Pix, Débito etc. Padrão: Pix."),
+        observacao: str("Observação livre."),
+        idempotency_key: str("Chave única da mensagem original. Reenviar com a mesma chave não duplica o pagamento."),
+      },
+      required: ["divida", "idempotency_key"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: async (deps, key, args) => {
+      const { divida, ...resto } = args;
+      if (typeof divida !== "string" || !divida.trim()) {
+        throw new AgentError(400, "requisicao_invalida", "Informe a dívida (nome ou id).");
+      }
+      const id = await resolverDivida(deps, key, divida.trim());
+      return agentPagarDivida(deps, key, id, resto, null);
+    },
+  },
+  {
+    name: "consultar_metas",
+    description: "Metas do usuário: alvo, guardado, quanto falta e percentual.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    somenteLeitura: true,
+    run: (deps, key) => agentMetas(deps, key),
+  },
+];
+
+// ---------------------------------------------------------------------------
+// JSON-RPC
+// ---------------------------------------------------------------------------
+export interface RpcRequest {
+  jsonrpc?: string;
+  id?: string | number | null;
+  method?: string;
+  params?: Record<string, unknown>;
+}
+export interface RpcResponse {
+  jsonrpc: "2.0";
+  id: string | number | null;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
+}
+
+const erroRpc = (id: RpcResponse["id"], code: number, message: string, data?: unknown): RpcResponse => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code, message, ...(data !== undefined ? { data } : {}) },
+});
+
+const INSTRUCOES =
+  "Operador do FocoFinanceiro. Categoria é o que foi comprado; Pix, Débito e cartão são forma de pagamento. " +
+  "Chame listar_categorias antes de lançar e envie sempre idempotency_key nas gravações. " +
+  "Manual completo: /llms.txt.";
+
+/** Processa uma mensagem JSON-RPC. Devolve null para notificações (sem resposta). */
+export async function tratarMensagemMcp(deps: AgentDeps, key: string, msg: RpcRequest): Promise<RpcResponse | null> {
+  if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+    return erroRpc(msg && typeof msg === "object" && msg.id !== undefined ? msg.id : null, -32600, "Requisição JSON-RPC inválida.");
+  }
+  const ehNotificacao = msg.id === undefined || msg.id === null;
+  const id = msg.id ?? null;
+
+  switch (msg.method) {
+    case "initialize": {
+      // Valida a chave logo no início (e deixa a chamada na auditoria).
+      await agentMe(deps, key);
+      const pedida = typeof msg.params?.protocolVersion === "string" ? msg.params.protocolVersion : "";
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: MCP_VERSOES.includes(pedida) ? pedida : MCP_VERSOES[0],
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "focofinanceiro", version: "1.0.0" },
+          instructions: INSTRUCOES,
+        },
+      };
+    }
+    case "ping":
+      return ehNotificacao ? null : { jsonrpc: "2.0", id, result: {} };
+
+    case "tools/list":
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: {
+          tools: FERRAMENTAS.map((t) => ({
+            name: t.name,
+            description: t.description,
+            inputSchema: t.inputSchema,
+            annotations: { readOnlyHint: t.somenteLeitura, destructiveHint: false },
+          })),
+        },
+      };
+
+    case "tools/call": {
+      const nome = msg.params?.name;
+      const ferramenta = FERRAMENTAS.find((t) => t.name === nome);
+      if (!ferramenta) return erroRpc(id, -32602, `Ferramenta desconhecida: ${String(nome)}`);
+      const args = (msg.params?.arguments ?? {}) as Args;
+      if (typeof args !== "object" || Array.isArray(args)) {
+        return erroRpc(id, -32602, "arguments deve ser um objeto.");
+      }
+      try {
+        const r = await ferramenta.run(deps, key, args);
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: { content: [{ type: "text", text: JSON.stringify({ ok: true, ...r.body }) }], isError: false },
+        };
+      } catch (e) {
+        if (e instanceof AgentError && e.status !== 401) {
+          const corpo = { ok: false, codigo: e.codigo, mensagem: e.message, ...e.extra };
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: { content: [{ type: "text", text: JSON.stringify(corpo) }], isError: true },
+          };
+        }
+        throw e; // 401 e erros inesperados sobem para a camada HTTP
+      }
+    }
+
+    default:
+      if (msg.method.startsWith("notifications/") || ehNotificacao) return null;
+      return erroRpc(id, -32601, `Método não suportado: ${msg.method}`);
+  }
+}
