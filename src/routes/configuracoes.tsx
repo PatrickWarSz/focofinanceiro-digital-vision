@@ -2,22 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader, Section } from "@/components/ui-extra/Section";
-import { useFinance, cardInvoiceAtual } from "@/lib/finance/store";
-import { cartoesApi } from "@/lib/finance/api";
-import { MONTHS, type CategoryGroup, type MonthKey } from "@/lib/finance/types";
+import { useFinance } from "@/lib/finance/store";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Plus, Trash2, Download, Upload, AlertTriangle, ExternalLink, Check, Sparkles, Shield, Clock, AlertCircle } from "lucide-react";
+import { Download, Upload, AlertTriangle, ExternalLink, Check, Sparkles, Shield, Clock, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { SyncStatusBadge } from "@/components/offline/SyncStatusBadge";
 import { IntegracoesPanel } from "@/components/finance/IntegracoesPanel";
 import { formatBRL } from "@/lib/finance/format";
 import {
@@ -31,295 +21,15 @@ export const Route = createFileRoute("/configuracoes")({
   head: () => ({
     meta: [
       { property: "og:title", content: "Configurações · FocoFinanceiro" },
-      { property: "og:description", content: "Configure categorias, cartões e dados iniciais." },
+      { property: "og:description", content: "Gerencie sua assinatura, integrações e dados do FocoFinanceiro." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { title: "Configurações · FocoFinanceiro" },
-      { name: "description", content: "Configure categorias, cartões e dados iniciais." },
+      { name: "description", content: "Gerencie sua assinatura, integrações e dados do FocoFinanceiro." },
     ],
   }),
   component: ConfigPage,
 });
-
-const GROUP_LABELS: Record<CategoryGroup, string> = {
-  entrada: "Entradas",
-  essencial: "Gastos essenciais",
-  nao_essencial: "Gastos não essenciais",
-  pagamento: "Formas de pagamento à vista",
-  contribuicao: "Contribuições / Metas",
-};
-
-function CategoriasManager() {
-  const { state, addCategoria, updateCategoria, removeCategoria } = useFinance();
-  const [novoNome, setNovoNome] = useState("");
-  const [novoGrupo, setNovoGrupo] = useState<CategoryGroup>("essencial");
-
-  const grupos: CategoryGroup[] = ["entrada", "essencial", "nao_essencial", "pagamento", "contribuicao"];
-
-  return (
-    <div className="space-y-6">
-      <form
-        className="flex flex-col gap-3 rounded-md border border-dashed border-border bg-surface p-4 sm:flex-row sm:items-end"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!novoNome.trim()) return;
-          addCategoria(novoNome.trim(), novoGrupo);
-          setNovoNome("");
-          toast.success("Categoria adicionada");
-        }}
-      >
-        <div className="flex-1">
-          <Label className="mb-1.5 block text-xs">Nome</Label>
-          <Input
-            value={novoNome}
-            onChange={(e) => setNovoNome(e.target.value)}
-            placeholder="Ex.: Academia"
-          />
-        </div>
-        <div className="sm:w-56">
-          <Label className="mb-1.5 block text-xs">Grupo</Label>
-          <Select value={novoGrupo} onValueChange={(v) => setNovoGrupo(v as CategoryGroup)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {grupos.map((g) => (
-                <SelectItem key={g} value={g}>
-                  {GROUP_LABELS[g]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <Button type="submit" className="gap-1.5">
-          <Plus className="size-4" /> Adicionar
-        </Button>
-      </form>
-
-      <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {grupos.map((g) => {
-          const items = state.categorias.filter((c) => c.grupo === g);
-          return (
-            <div key={g} className="rounded-md border border-border bg-card">
-              <div className="border-b border-border px-4 py-2.5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-primary">
-                  {GROUP_LABELS[g]}
-                </div>
-                <div className="text-xs text-muted-foreground">{items.length} itens</div>
-              </div>
-              <ul className="divide-y divide-border">
-                {items.length === 0 && (
-                  <li className="px-4 py-3 text-xs text-muted-foreground">
-                    Nenhuma categoria.
-                  </li>
-                )}
-                {items.map((c) => (
-                  <li key={c.id} className="flex items-center gap-2 px-3 py-1.5">
-                    <Input
-                      value={c.nome}
-                      onChange={(e) => updateCategoria(c.id, { nome: e.target.value })}
-                      className="h-8 border-transparent bg-transparent shadow-none focus-visible:border-input focus-visible:bg-background"
-                    />
-                    <button
-                      onClick={() => removeCategoria(c.id)}
-                      className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                      aria-label="Remover"
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function CartoesManager() {
-  const { state, addCartao, updateCartao, removeCartao, setFaturaInicial } = useFinance();
-  const [novo, setNovo] = useState("");
-
-  // Ano selecionado só pra esta tela — o resto do app continua fixo no ano
-  // corrente (state.ano). Isso permite cadastrar fatura de parcelas que caem
-  // em anos futuros (ex.: uma compra de 2026 que ainda parcela até 2027).
-  const anoAtual = state.ano;
-  const [anoSelecionado, setAnoSelecionado] = useState(anoAtual);
-  const anosDisponiveis = [anoAtual, anoAtual + 1, anoAtual + 2, anoAtual + 3];
-
-  const [faturaOutroAno, setFaturaOutroAno] = useState<
-    Record<string, Partial<Record<MonthKey, number>>>
-  >({});
-  const [carregandoOutroAno, setCarregandoOutroAno] = useState(false);
-
-  useEffect(() => {
-    if (anoSelecionado === anoAtual) return;
-    let alive = true;
-    setCarregandoOutroAno(true);
-    cartoesApi
-      .getFaturaInicialPorAno(anoSelecionado)
-      .then((res) => {
-        if (alive) setFaturaOutroAno(res);
-      })
-      .finally(() => {
-        if (alive) setCarregandoOutroAno(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [anoSelecionado, anoAtual]);
-
-  const faturaDoCard = (card: (typeof state.cartoes)[number]) =>
-    anoSelecionado === anoAtual ? card.faturaInicial : faturaOutroAno[card.id] ?? {};
-
-  const onChangeFatura = (cardId: string, mes: MonthKey, valor: number) => {
-    if (anoSelecionado === anoAtual) {
-      setFaturaInicial(cardId, mes, valor);
-      return;
-    }
-    setFaturaOutroAno((prev) => ({
-      ...prev,
-      [cardId]: { ...prev[cardId], [mes]: valor },
-    }));
-    cartoesApi.setFaturaInicial(cardId, anoSelecionado, mes, valor).then(({ error }) => {
-      if (error) {
-        console.error("[configuracoes] setFaturaInicial outro ano", error);
-        toast.error("Não consegui salvar essa fatura. Tenta de novo.");
-      }
-    });
-  };
-
-  return (
-    <div className="space-y-5">
-      <form
-        className="flex flex-col gap-3 rounded-md border border-dashed border-border bg-surface p-4 sm:flex-row sm:items-end"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!novo.trim()) return;
-          addCartao(novo.trim());
-          setNovo("");
-          toast.success("Cartão adicionado");
-        }}
-      >
-        <div className="flex-1">
-          <Label className="mb-1.5 block text-xs">Novo cartão</Label>
-          <Input
-            value={novo}
-            onChange={(e) => setNovo(e.target.value)}
-            placeholder="Ex.: Nubank"
-          />
-        </div>
-        <Button type="submit" className="gap-1.5">
-          <Plus className="size-4" /> Adicionar
-        </Button>
-      </form>
-
-      {state.cartoes.length > 0 && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>Cadastrando fatura do ano:</span>
-          <Select
-            value={String(anoSelecionado)}
-            onValueChange={(v) => setAnoSelecionado(Number(v))}
-          >
-            <SelectTrigger className="h-8 w-24 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {anosDisponiveis.map((a) => (
-                <SelectItem key={a} value={String(a)}>
-                  {a}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {anoSelecionado !== anoAtual && (
-            <span className="text-[11px] text-primary">
-              {carregandoOutroAno ? "Carregando…" : `Fatura futura — não aparece no app até ${anoSelecionado}`}
-            </span>
-          )}
-        </div>
-      )}
-
-      {state.cartoes.length === 0 ? (
-        <div className="rounded-md border border-dashed border-border bg-surface p-8 text-center text-sm text-muted-foreground">
-          Nenhum cartão cadastrado.
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {state.cartoes.map((card) => {
-            const fatura = faturaDoCard(card);
-            return (
-              <div key={card.id} className="rounded-md border border-border bg-card p-4">
-                <div className="mb-3 flex items-center gap-2">
-                  <Input
-                    value={card.nome}
-                    onChange={(e) => updateCartao(card.id, { nome: e.target.value })}
-                    className="h-9 max-w-xs font-medium"
-                  />
-                  <button
-                    onClick={() => removeCartao(card.id)}
-                    className="ml-auto rounded p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-                <div className="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                  Fatura inicial por mês de {anoSelecionado} (compras de meses anteriores)
-                </div>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-                  {MONTHS.map((m) => {
-                    const info =
-                      anoSelecionado === anoAtual ? cardInvoiceAtual(state, m.key, card.id) : null;
-                    const calculado = info?.calculado ?? false;
-                    const valorExibido = info ? info.inicial : fatura[m.key] ?? 0;
-                    return (
-                      <div key={m.key}>
-                        <Label className="mb-1 flex items-center gap-1 text-[10px] text-muted-foreground">
-                          {m.short}
-                          {calculado && <span className="text-primary">·auto</span>}
-                        </Label>
-                        {calculado ? (
-                          <div className="flex h-8 items-center justify-end rounded-md border border-dashed border-border/80 bg-surface px-2 text-xs text-muted-foreground">
-                            {formatBRL(valorExibido)}
-                          </div>
-                        ) : (
-                          <Input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={fatura[m.key] ?? ""}
-                            onChange={(e) =>
-                              onChangeFatura(card.id, m.key, parseFloat(e.target.value) || 0)
-                            }
-                            className="num h-8 text-right text-xs"
-                            placeholder="0,00"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="mt-3 text-xs text-muted-foreground">
-                  Total cadastrado:{" "}
-                  <span className="num font-medium text-foreground">
-                    {formatBRL(
-                      Object.values(fatura).reduce(
-                        (a, b) => a + (b || 0),
-                        0,
-                      ),
-                    )}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 function DadosManager() {
   const { exportJSON, importJSON, resetAll } = useFinance();
@@ -390,10 +100,13 @@ function DadosManager() {
           </div>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        Os dados ficam salvos apenas neste navegador (localStorage). Faça backup pelo botão
-        Exportar JSON.
-      </p>
+      <div className="space-y-2 border-t border-border pt-4 text-sm text-muted-foreground">
+        <h3 className="font-medium text-foreground">Seus dados e a sincronização</h3>
+        <p>Os dados são sincronizados com sua conta na nuvem. Sem internet, os dados já carregados ficam disponíveis neste aparelho e as alterações compatíveis com o modo offline aguardam envio.</p>
+        <p>Antes de limpar os dados do navegador ou trocar de aparelho, conecte-se à internet e confira se não há envios pendentes. Alterações ainda não enviadas podem ser perdidas.</p>
+        <p>Exportar JSON cria um backup opcional, útil para guardar uma cópia adicional. Não substitui a sincronização.</p>
+        <SyncStatusBadge alwaysVisible />
+      </div>
     </div>
   );
 }
@@ -624,33 +337,15 @@ function ConfigPage() {
       <PageHeader
         eyebrow="Configuração"
         title="Configurações"
-        description="Cadastre as categorias e cartões que você usa antes de começar a lançar movimentações."
+        description="Gerencie sua assinatura, integrações e backup dos dados."
       />
 
-      <Tabs defaultValue="categorias">
+      <Tabs defaultValue="assinatura">
         <TabsList>
-          <TabsTrigger value="categorias">Categorias</TabsTrigger>
-          <TabsTrigger value="cartoes">Cartões</TabsTrigger>
           <TabsTrigger value="assinatura">Assinatura</TabsTrigger>
           <TabsTrigger value="integracoes">Integrações</TabsTrigger>
           <TabsTrigger value="dados">Dados</TabsTrigger>
         </TabsList>
-        <TabsContent value="categorias" className="mt-5">
-          <Section
-            title="Categorias"
-            description="Organize entradas, gastos essenciais e não essenciais, formas de pagamento à vista e metas."
-          >
-            <CategoriasManager />
-          </Section>
-        </TabsContent>
-        <TabsContent value="cartoes" className="mt-5">
-          <Section
-            title="Cartões de crédito"
-            description="Cadastre os cartões usados e o valor inicial da fatura em cada mês (compras feitas antes)."
-          >
-            <CartoesManager />
-          </Section>
-        </TabsContent>
         <TabsContent value="assinatura" className="mt-5">
           <Section
             title="Assinatura"

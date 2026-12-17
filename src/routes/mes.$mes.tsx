@@ -145,8 +145,8 @@ function EmptyMsg({ children }: { children: React.ReactNode }) {
 }
 function CfgLink() {
   return (
-    <Link to="/configuracoes" className="text-primary hover:underline">
-      Configurações
+    <Link to="/categorias" className="text-primary hover:underline">
+      Categorias
     </Link>
   );
 }
@@ -379,11 +379,12 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
   if (state.cartoes.length === 0)
     return (
       <Section title="Fatura dos cartões">
-        <EmptyMsg>Cadastre cartões em <CfgLink />.</EmptyMsg>
+        <EmptyMsg><Link to="/cartoes" className="text-primary underline">Cadastrar cartão</Link></EmptyMsg>
       </Section>
     );
   return (
-    <Section title="Fatura dos cartões" description="Fatura anterior a pagar e compras realizadas no mês.">
+    <Section title="Fatura dos cartões" description="Fatura anterior a pagar e compras realizadas no mês."
+      action={<Button variant="outline" size="sm" asChild><Link to="/cartoes">Gerenciar cartões</Link></Button>}>
       {/* Mobile: lista em cards (sem overflow horizontal) */}
       <div className="grid gap-2 md:hidden">
         {state.cartoes.map((card) => {
@@ -1040,7 +1041,7 @@ function OnboardingCard() {
         <div className="flex-1">
           <h3 className="text-sm font-semibold">Bem-vindo ao FocoFinanceiro</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            Para começar, ajuste as categorias e cartões em <CfgLink />. Depois, volte aqui e
+            Para começar, ajuste as categorias em <CfgLink /> e os <Link to="/cartoes" className="text-primary hover:underline">cartões</Link>. Depois, volte aqui e
             clique em <strong>Novo lançamento</strong>.
           </p>
         </div>

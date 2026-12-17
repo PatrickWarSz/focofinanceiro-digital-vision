@@ -15,6 +15,8 @@ import { formatBRL } from "@/lib/finance/format";
 import { Plus, Trash2, Target, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { CATEGORY_COLORS } from "@/lib/finance/types";
+import { MoneyInput } from "@/components/finance/MoneyInput";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogAction, AlertDialogCancel } from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/metas")({
   head: () => ({
@@ -33,6 +35,7 @@ export const Route = createFileRoute("/metas")({
 function MetasPage() {
   const { state, addGoal, updateGoal, removeGoal } = useFinance();
   const [open, setOpen] = useState(false);
+  const [deleteGoal, setDeleteGoal] = useState<{ id: string; nome: string } | null>(null);
   const [draft, setDraft] = useState({
     nome: "",
     alvo: 0,
@@ -159,14 +162,10 @@ function MetasPage() {
             </div>
             <div>
               <Label className="mb-1.5 block text-xs">Contribuição mensal (R$)</Label>
-              <Input
-                type="number"
-                step="0.01"
-                value={draft.contribuicaoMensal || ""}
-                onChange={(e) =>
-                  setDraft({ ...draft, contribuicaoMensal: parseFloat(e.target.value) || 0 })
-                }
-                placeholder="Ex.: 200"
+              <MoneyInput
+                label="Contribuição mensal da nova meta"
+                value={draft.contribuicaoMensal}
+                onChange={value => setDraft({ ...draft, contribuicaoMensal: value })}
                 className="num"
               />
               <p className="mt-1 text-[10px] text-muted-foreground">
@@ -244,14 +243,14 @@ function MetasPage() {
                       <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{g.descricao}</p>
                     )}
                   </div>
-                  <button
-                    onClick={() => {
-                      if (confirm("Remover esta meta?")) removeGoal(g.id);
-                    }}
-                    className="rounded p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeleteGoal({ id: g.id, nome: g.nome })}
+                    className="shrink-0 gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
                   >
-                    <Trash2 className="size-4" />
-                  </button>
+                    <Trash2 className="size-4" /> Excluir
+                  </Button>
                 </div>
 
                 <div className="mt-4 flex items-baseline justify-between gap-2">
@@ -341,14 +340,10 @@ function MetasPage() {
                     <Label className="mb-1 block text-[10px] uppercase tracking-wider text-muted-foreground">
                       Contrib./mês
                     </Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={g.contribuicaoMensal || ""}
-                      onChange={(e) =>
-                        updateGoal(g.id, { contribuicaoMensal: parseFloat(e.target.value) || 0 })
-                      }
-                      placeholder="0"
+                    <MoneyInput
+                      label={`Contribuição mensal — ${g.nome}`}
+                      value={g.contribuicaoMensal ?? 0}
+                      onChange={value => updateGoal(g.id, { contribuicaoMensal: value })}
                       className="num h-8"
                     />
                   </div>
@@ -358,6 +353,18 @@ function MetasPage() {
           })}
         </div>
       )}
+      <AlertDialog open={deleteGoal !== null} onOpenChange={value => { if (!value) setDeleteGoal(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir meta?</AlertDialogTitle>
+            <AlertDialogDescription>A meta “{deleteGoal?.nome}” será removida. Esta ação não pode ser desfeita.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (deleteGoal) removeGoal(deleteGoal.id); setDeleteGoal(null); }}>Excluir meta</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AppShell>
   );
 }
