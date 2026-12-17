@@ -255,7 +255,9 @@ export interface MonthData {
   contributions: Contribution[];
   transactions: Transaction[];
   notas?: string;
+  saldoInicial?: number | null;
 }
+
 
 export interface FinanceState {
   categorias: Category[];

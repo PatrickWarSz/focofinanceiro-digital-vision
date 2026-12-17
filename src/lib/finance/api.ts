@@ -176,8 +176,11 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     });
   }
   for (const row of notas.data ?? []) {
-    meses[numberToMonthKey(row.mes)].notas = row.notas ?? "";
+    const mk = numberToMonthKey(row.mes);
+    meses[mk].notas = row.notas ?? "";
+    meses[mk].saldoInicial = row.saldo_inicial != null ? Number(row.saldo_inicial) : null;
   }
+
 
   const faturaInicialByCard: Record<string, Partial<Record<MonthKey, number>>> = {};
   for (const row of faturaInicial.data ?? []) {
@@ -317,7 +320,13 @@ export const mesApi = {
       { ano, mes: monthKeyToNumber(mes), notas },
       { onConflict: "workspace_id,ano,mes" },
     ),
+  setSaldoInicial: (ano: number, mes: MonthKey, saldoInicial: number | null) =>
+    supabase.from("finan_mes_notas").upsert(
+      { ano, mes: monthKeyToNumber(mes), saldo_inicial: saldoInicial },
+      { onConflict: "workspace_id,ano,mes" },
+    ),
 };
+
 
 // ============================================================================
 // Transações

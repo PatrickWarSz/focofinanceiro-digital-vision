@@ -100,8 +100,10 @@ function emptyMonth(): MonthData {
     contributions: [],
     transactions: [],
     notas: "",
+    saldoInicial: null,
   };
 }
+
 
 function skeletonState(ano = new Date().getFullYear()): FinanceState {
   const meses = {} as Record<MonthKey, MonthData>;
@@ -375,9 +377,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }));
       if ("notas" in patch)
         sync(mesApi.setNotas(state.ano, mes, patch.notas ?? ""), "patchMonth.notas");
+      if ("saldoInicial" in patch)
+        sync(mesApi.setSaldoInicial(state.ano, mes, patch.saldoInicial ?? null), "patchMonth.saldoInicial");
     },
     [state.ano],
   );
+
 
   const addDebtLedger: Ctx["addDebtLedger"] = useCallback(
     async ({

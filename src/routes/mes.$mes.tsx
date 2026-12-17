@@ -1211,6 +1211,8 @@ function MonthPage() {
         saldoReal={s.saldoReal}
       />
 
+      <SaldoInicialCard mes={mes} summary={s} />
+
       <div className="mt-4">
         <HealthScoreCard score={calcHealthScore(state, mes)} />
       </div>
@@ -1410,5 +1412,130 @@ function MonthPage() {
         </p>
       )}
     </AppShell>
+  );
+}
+
+function SaldoInicialCard({
+  mes,
+  summary,
+}: {
+  mes: MonthKey;
+  summary: ReturnType<typeof monthSummary>;
+}) {
+  const { state, patchMonth } = useFinance();
+  const md = state.meses[mes];
+  const [editando, setEditando] = useState(false);
+  const [valorTexto, setValorTexto] = useState("");
+
+  const anoAtual = state.ano;
+  const prevPeriod = adjacentPeriod(anoAtual, mes, -1);
+  const prevMonthData = prevPeriod.year === anoAtual ? state.meses[prevPeriod.month] : null;
+  const prevSummary = prevMonthData ? monthSummary(state, prevPeriod.month) : null;
+  const prevSaldoFinal = prevSummary != null
+    ? (prevMonthData?.saldoInicial ?? 0) + prevSummary.saldoReal
+    : null;
+
+  const salvar = () => {
+  const raw = valorTexto.trim().replace(/\./g, "").replace(",", ".");
+  const num = Number(raw);
+  const val = Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
+  patchMonth(mes, { saldoInicial: val != null && val > 0 ? val : null });
+  setEditando(false);
+};
+
+  const usarAnterior = () => {
+    if (prevSaldoFinal !== null) {
+      patchMonth(mes, { saldoInicial: prevSaldoFinal });
+      toast.success(`Saldo de ${formatBRL(prevSaldoFinal)} transportado de ${prevPeriod.month}!`);
+    }
+  };
+
+  const limpar = () => {
+    patchMonth(mes, { saldoInicial: null });
+    setEditando(false);
+  };
+
+  const informado = md.saldoInicial != null;
+
+  return (
+    <div className="mt-4 rounded-xl border border-border bg-card p-3.5 text-xs shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-foreground">Saldo inicial do mês:</span>
+          {informado ? (
+            <span className="font-mono text-sm font-semibold text-primary">
+              {formatBRL(md.saldoInicial ?? 0)}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Não informado (R$ 0,00)</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {prevSaldoFinal !== null && !informado && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={usarAnterior}
+            >
+              Trazer saldo final de {prevPeriod.month} ({formatBRL(prevSaldoFinal)})
+            </Button>
+          )}
+
+          {!editando && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => {
+                setValorTexto(md.saldoInicial != null ? String(md.saldoInicial).replace(".", ",") : "");
+                setEditando(true);
+              }}
+            >
+              {informado ? "Alterar" : "Informar saldo"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {editando && (
+        <div className="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5">
+          <Input
+            type="text"
+            placeholder="0,00"
+            value={valorTexto}
+            onChange={(e) => setValorTexto(e.target.value)}
+            className="h-7 w-36 text-xs font-mono"
+            autoFocus
+          />
+          <Button size="sm" className="h-7 text-xs" onClick={salvar}>
+            Salvar
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={limpar}>
+            Limpar
+          </Button>
+          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setEditando(false)}>
+            Cancelar
+          </Button>
+        </div>
+      )}
+
+      {/* Ponte explícita: Saldo Inicial + Entradas − Saídas Reais = Saldo Final */}
+      {informado && (
+        <div className="mt-2.5 border-t border-dashed border-border pt-2 text-muted-foreground font-mono text-[11px] flex flex-wrap items-center gap-1.5">
+          <span>Ponte do caixa:</span>
+          <span className="text-foreground">{formatBRL(md.saldoInicial ?? 0)}</span>
+          <span>(inicial) +</span>
+          <span className="text-[color:var(--color-success)]">{formatBRL(summary.entradaReal)}</span>
+          <span>(entradas) −</span>
+          <span className="text-destructive">{formatBRL(summary.saidaRealTotal)}</span>
+          <span>(saídas) =</span>
+          <span className="font-semibold text-foreground underline decoration-primary/40">
+            {formatBRL((md.saldoInicial ?? 0) + summary.saldoReal)} (saldo final em caixa)
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
