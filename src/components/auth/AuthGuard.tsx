@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Sparkles, AlertTriangle } from "lucide-react";
 import { completeFinanceAuthHandoff, prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
 import { getMyWorkspaceInfo, createFinanceiroCheckout } from "@/lib/finance/api";
+import { Button } from "@/components/ui/button";
 
 const AUTH_HUB_URL =
   (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ?? "https://auth.vexodev.com.br";
@@ -17,7 +18,7 @@ async function signOutFinanceiroOnly() {
   await supabase?.auth.signOut({ scope: "local" });
 }
 
-type GuardState = "checking" | "no-module" | "expired" | "ok";
+type GuardState = "checking" | "no-module" | "expired" | "ok" | "error";
 
 // Último acesso validado neste aparelho. Sem internet não dá pra consultar a
 // assinatura — e travar o app justamente offline seria o pior dos mundos.
@@ -155,22 +156,26 @@ function TrialInviteScreen() {
 export function AuthGuard({ children }: { children: ReactNode }) {
   const [state, setState] = useState<GuardState>("checking");
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
-    if (!supabase) {
-      console.error("[AuthGuard] Supabase não configurado.");
+    const client = supabase;
+    if (!client) {
+      setErrorMessage("Não foi possível conectar ao serviço de acesso. Tente novamente em alguns instantes.");
+      setState("error");
       return;
     }
 
     let cancelled = false;
 
-    async function check() {
+    async function check(client: NonNullable<typeof supabase>) {
       const completedHandoff = completeFinanceAuthHandoff();
       if (completedHandoff) {
-        await supabase!.auth.initialize();
+        await client.auth.initialize();
       }
 
-      const { data: sessionData } = await supabase!.auth.getSession();
+      const { data: sessionData, error: sessionError } = await client.auth.getSession();
+      if (sessionError) throw sessionError;
       if (!sessionData.session) {
         redirectToLogin();
         return;
@@ -180,7 +185,12 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       // existe no Supabase. getUser() revalida contra o servidor a cada
       // checagem, então uma conta apagada/revogada é barrada aqui, na hora,
       // em vez de só ser pega depois por uma tela que depende de RLS.
-      const { data: userData, error: userError } = await supabase!.auth.getUser();
+      const { data: userData, error: userError } = await client.auth.getUser();
+      if (userError && !navigator.onLine && tinhaAcessoLiberado()) {
+        if (!cancelled) setState("ok");
+        return;
+      }
+      if (userError && userError.status !== 401 && userError.status !== 403) throw userError;
       if (userError || !userData.user) {
         await signOutFinanceiroOnly();
         redirectToLogin();
@@ -204,7 +214,8 @@ export function AuthGuard({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (!info || !info.modulosAtivos.includes("foco_financeiro")) {
+      if (!info) throw new Error("workspace-unavailable");
+      if (!info.modulosAtivos.includes("foco_financeiro")) {
         setState("no-module");
         return;
       }
@@ -223,9 +234,15 @@ export function AuthGuard({ children }: { children: ReactNode }) {
       setState("ok");
     }
 
-    check();
+    void check(client).catch(() => {
+      if (cancelled) return;
+      setErrorMessage(navigator.onLine
+        ? "Não foi possível verificar seu acesso. Tente novamente; se continuar, saia e entre novamente na sua conta VEXO."
+        : "Sem conexão para verificar seu acesso. Conecte-se à internet e tente novamente.");
+      setState("error");
+    });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+    const { data: sub } = client.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") redirectToLogin();
     });
 
@@ -236,6 +253,16 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }, []);
 
   if (state === "checking") return <FullScreenLoader />;
+  if (state === "error") return <div className="grid min-h-screen place-items-center bg-background px-4">
+    <div className="w-full max-w-md space-y-4 text-center">
+      <h1 className="text-xl font-semibold">Não conseguimos abrir sua conta</h1>
+      <p role="alert" className="text-sm text-muted-foreground">{errorMessage}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button onClick={() => window.location.reload()}>Tentar novamente</Button>
+        <Button variant="outline" onClick={() => void signOutFinanceiroOnly().then(redirectToLogin).catch(() => setErrorMessage("Não foi possível sair. Confira sua conexão e tente novamente."))}>Entrar novamente</Button>
+      </div>
+    </div>
+  </div>;
   if (state === "no-module") return <TrialInviteScreen />;
   if (state === "expired" && workspaceId) return <PaywallScreen workspaceId={workspaceId} />;
   return <>{children}</>;

@@ -166,6 +166,13 @@ describe("erros do banco", () => {
     expect(mapPgError({ code: "42501", message: "escopo_insuficiente" })).toMatchObject({ status: 403 });
     expect(mapPgError({ code: "22023", message: "ano_invalido" })).toMatchObject({ status: 400 });
   });
+  test("assinatura vencida ou cancelada vira 403 com mensagem clara", () => {
+    const e = mapPgError({ code: "42501", message: "assinatura_inativa" });
+    expect(e).toMatchObject({ status: 403, codigo: "assinatura_inativa" });
+    expect(e.message).toContain("regularizar");
+    // e não se confunde com falta de permissão da chave
+    expect(mapPgError({ code: "42501", message: "escopo_insuficiente" }).codigo).toBe("escopo_insuficiente");
+  });
   test("erro desconhecido não vaza detalhes do banco", () => {
     const e = mapPgError({ code: "XX000", message: 'relation "finan_x" does not exist' });
     expect(e).toBeInstanceOf(AgentError);

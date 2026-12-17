@@ -23,6 +23,7 @@ import {
 import { ArrowRight, Settings, Sparkles, TrendingUp } from "lucide-react";
 import { ProjecaoAnual } from "@/components/finance/ProjecaoAnual";
 import { projetar12Meses } from "@/lib/finance/calculations";
+import { categorySpending } from "@/lib/finance/category-spending";
 
 export const Route = createFileRoute("/ano")({
   head: () => ({
@@ -82,22 +83,7 @@ function DashboardPage() {
     ? [...mesesComMovimento].sort((a, b) => a.saldoReal - b.saldoReal)[0]
     : null;
 
-  const catTotals = new Map<string, number>();
-  for (const m of MONTHS) {
-    for (const t of state.meses[m.key].transactions) {
-      if (t.tipo === "saida") {
-        catTotals.set(t.categoriaId, (catTotals.get(t.categoriaId) || 0) + t.valor);
-      }
-    }
-  }
-  const pieData = Array.from(catTotals.entries())
-    .map(([id, valor]) => ({
-      name: state.categorias.find((c) => c.id === id)?.nome || "—",
-      value: valor,
-    }))
-    .filter((d) => d.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 8);
+  const pieData = categorySpending(state);
 
   return (
     <AppShell>
@@ -253,7 +239,7 @@ function DashboardPage() {
           </div>
         </Section>
 
-        <Section title="Top categorias de gasto" description="Onde seu dinheiro foi este ano." className="lg:col-span-2">
+        <Section title="Distribuição das saídas" description={`Total real: ${formatBRL(totalSaida)} · inclui faturas pagas, dívidas e contribuições.`} className="lg:col-span-2">
           {pieData.length === 0 ? (
             <div className="grid h-64 place-items-center text-sm text-muted-foreground">
               Adicione movimentações para ver a distribuição.
@@ -271,11 +257,16 @@ function DashboardPage() {
                       <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
                     ))}
                   </Pie>
-                  <Legend wrapperStyle={{ fontSize: 11 }} layout="vertical" align="right" verticalAlign="middle" />
                 </PieChart>
               </ResponsiveContainer>
             </div>
           )}
+          {pieData.length > 0 && <ul className="mt-3 divide-y divide-border">
+            {pieData.map(item => <li key={item.name} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span className={item.name === "A categorizar" ? "font-semibold text-primary" : "text-foreground"}>{item.name}</span>
+              <span className="num shrink-0">{formatBRL(item.value)}</span>
+            </li>)}
+          </ul>}
         </Section>
       </div>
     </AppShell>

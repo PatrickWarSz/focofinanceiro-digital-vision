@@ -40,6 +40,13 @@ export class AgentError extends Error {
 }
 
 export function mapPgError(error: { code?: string; message: string }): AgentError {
+  if (error.message.includes("assinatura_inativa")) {
+    return new AgentError(
+      403,
+      "assinatura_inativa",
+      "A assinatura do FocoFinanceiro está inativa ou vencida. Avise o usuário para regularizar no programa; depois o agente volta a operar.",
+    );
+  }
   if (error.code === "28000" || error.message.includes("chave_invalida")) {
     return new AgentError(401, "chave_invalida", "Chave de API inválida ou revogada.");
   }

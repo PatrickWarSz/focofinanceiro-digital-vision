@@ -11,6 +11,8 @@ import {
   Home,
   BarChart3,
   LayoutGrid,
+  CreditCard,
+  Tags,
 } from "lucide-react";
 
 
@@ -180,6 +182,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </Link>
 
+            <NavLink to="/cartoes" icon={CreditCard}>Cartões e faturas</NavLink>
+            <NavLink to="/categorias" icon={Tags}>Categorias</NavLink>
             <NavLink to="/calendario" icon={CalendarCheck}>Calendário</NavLink>
             <NavLink to="/ano" icon={BarChart3}>Relatório anual</NavLink>
 
