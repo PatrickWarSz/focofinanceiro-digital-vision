@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, Trash2, Download, Upload, AlertTriangle, ExternalLink, Check, Sparkles, Shield, Clock, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { IntegracoesPanel } from "@/components/finance/IntegracoesPanel";
 import { formatBRL } from "@/lib/finance/format";
 import {
   getMyWorkspaceInfo,
@@ -631,6 +632,7 @@ function ConfigPage() {
           <TabsTrigger value="categorias">Categorias</TabsTrigger>
           <TabsTrigger value="cartoes">Cartões</TabsTrigger>
           <TabsTrigger value="assinatura">Assinatura</TabsTrigger>
+          <TabsTrigger value="integracoes">Integrações</TabsTrigger>
           <TabsTrigger value="dados">Dados</TabsTrigger>
         </TabsList>
         <TabsContent value="categorias" className="mt-5">
@@ -655,6 +657,14 @@ function ConfigPage() {
             description="Gerencie seu plano, forma de pagamento e cancelamento."
           >
             <AssinaturaManager />
+          </Section>
+        </TabsContent>
+        <TabsContent value="integracoes" className="mt-5">
+          <Section
+            title="Integrações com agentes de IA"
+            description="Conecte um assistente (WhatsApp, chat) para lançar gastos e consultar seu planejamento sem abrir o programa."
+          >
+            <IntegracoesPanel />
           </Section>
         </TabsContent>
         <TabsContent value="dados" className="mt-5">

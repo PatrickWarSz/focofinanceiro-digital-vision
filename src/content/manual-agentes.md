@@ -20,6 +20,7 @@ Toda chamada leva a chave do usuário:
 Authorization: Bearer ffk_...
 ```
 
+- A chave é gerada pelo próprio usuário em **Configurações > Integrações** no programa, onde também pode revogá-la e ver o último uso.
 - A chave tem escopo `read` (consultar) e/ou `write` (lançar). Sem permissão, a resposta é 403.
 - **Nunca** mostre a chave em mensagens, logs ou imagens, e nunca a peça ao usuário no chat. Ela fica guardada no seu cofre.
 - Se a resposta for 401 (`chave_invalida`), avise o usuário que a chave foi revogada ou trocada. Não tente de novo em loop.
@@ -125,6 +126,7 @@ Valores são números (`12.5`) ou texto (`"12,50"`), com no máximo 2 casas deci
 | `valor_maior_que_saldo` (409) | Pagamento acima do saldo da dívida | Use `quitar: true` ou o valor do `saldo_atual` |
 | `lancamento_vinculado` (409) | Lançamento de dívida/meta não aceita mudar valor, data ou categoria | Apague (com confirmação) e lance de novo pelo endpoint da dívida/meta |
 | `chave_invalida` (401) / `escopo_insuficiente` (403) | Chave revogada ou sem permissão | Avise o usuário; não repita em loop |
+| `assinatura_inativa` (403) | A assinatura do usuário está vencida ou cancelada | Avise o usuário para regularizar no programa; não repita em loop |
 | `erro_no_servidor` (5xx) | Falha temporária | Tente de novo com a **mesma** chave de idempotência |
 
 Se der erro de rede ou 5xx em uma gravação, **repita com a mesma `Idempotency-Key`**: ou ela grava uma vez, ou devolve o que já foi gravado (`criado: false`).
