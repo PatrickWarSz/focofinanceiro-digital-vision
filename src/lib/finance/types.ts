@@ -174,6 +174,9 @@ export interface Category {
 export interface Card {
   id: string;
   nome: string;
+  diaFechamento?: number | null;
+  diaVencimento?: number | null;
+  limite?: number | null;
   /** Saldo inicial da fatura por mês (compras anteriores). */
   faturaInicial: Partial<Record<MonthKey, number>>;
 }

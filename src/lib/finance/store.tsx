@@ -202,7 +202,10 @@ interface Ctx {
   removeCategoria: (id: string) => void;
 
   // Cartões
-  addCartao: (nome: string) => void;
+  addCartao: (
+    nome: string,
+    opts?: { diaFechamento?: number | null; diaVencimento?: number | null; limite?: number | null },
+  ) => void;
   updateCartao: (id: string, patch: Partial<Card>) => void;
   removeCartao: (id: string) => void;
   setFaturaInicial: (cardId: string, mes: MonthKey, valor: number) => void;
@@ -492,18 +495,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       },
 
       // ---------------- Cartões ----------------
-      addCartao: (nome) => {
+      addCartao: (nome, opts) => {
         const id = crypto.randomUUID();
-        _setState((s) => ({ ...s, cartoes: [...s.cartoes, { id, nome, faturaInicial: {} }] }));
-        sync(cartoesApi.insert(id, nome), "addCartao");
+        const card: Card = {
+          id,
+          nome,
+          diaFechamento: opts?.diaFechamento ?? null,
+          diaVencimento: opts?.diaVencimento ?? null,
+          limite: opts?.limite ?? null,
+          faturaInicial: {},
+        };
+        _setState((s) => ({ ...s, cartoes: [...s.cartoes, card] }));
+        sync(cartoesApi.insert(id, card), "addCartao");
       },
       updateCartao: (id, patch) => {
         _setState((s) => ({
           ...s,
           cartoes: s.cartoes.map((c) => (c.id === id ? { ...c, ...patch } : c)),
         }));
-        if (patch.nome !== undefined)
-          sync(cartoesApi.update(id, { nome: patch.nome }), "updateCartao");
+        const payload: Record<string, unknown> = {};
+        if (patch.nome !== undefined) payload.nome = patch.nome;
+        if (patch.diaFechamento !== undefined) payload.dia_fechamento = patch.diaFechamento;
+        if (patch.diaVencimento !== undefined) payload.dia_vencimento = patch.diaVencimento;
+        if (patch.limite !== undefined) payload.limite = patch.limite;
+        if (Object.keys(payload).length > 0)
+          sync(cartoesApi.update(id, payload), "updateCartao");
       },
       removeCartao: (id) => {
         _setState((s) => ({ ...s, cartoes: s.cartoes.filter((c) => c.id !== id) }));

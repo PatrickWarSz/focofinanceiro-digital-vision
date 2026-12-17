@@ -194,8 +194,14 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
       id: c.id, nome: c.nome, grupo: c.grupo, cor: c.cor ?? undefined,
     })),
     cartoes: (cartoes.data ?? []).map((c) => ({
-      id: c.id, nome: c.nome, faturaInicial: faturaInicialByCard[c.id] ?? {},
+      id: c.id,
+      nome: c.nome,
+      diaFechamento: c.dia_fechamento != null ? Number(c.dia_fechamento) : null,
+      diaVencimento: c.dia_vencimento != null ? Number(c.dia_vencimento) : null,
+      limite: c.limite != null ? Number(c.limite) : null,
+      faturaInicial: faturaInicialByCard[c.id] ?? {},
     })),
+
     meses,
     recorrencias: (recorrencias.data ?? []).map((r) => ({
       id: r.id, ativo: r.ativo, tipo: r.tipo, categoriaId: r.categoria_id,
@@ -245,7 +251,22 @@ export const categoriasApi = {
 // Cartões
 // ============================================================================
 export const cartoesApi = {
-  insert: (id: string, nome: string) => supabase.from("finan_cartoes").insert({ id, nome }),
+  insert: (
+    id: string,
+    dados: { nome: string; diaFechamento?: number | null; diaVencimento?: number | null; limite?: number | null } | string,
+  ) => {
+    const payload =
+      typeof dados === "string"
+        ? { id, nome: dados }
+        : {
+            id,
+            nome: dados.nome,
+            dia_fechamento: dados.diaFechamento ?? null,
+            dia_vencimento: dados.diaVencimento ?? null,
+            limite: dados.limite ?? null,
+          };
+    return supabase.from("finan_cartoes").insert(payload as any);
+  },
   update: (id: string, patch: Record<string, unknown>) =>
     supabase.from("finan_cartoes").update(patch).eq("id", id),
   remove: (id: string) => supabase.from("finan_cartoes").update({ ativo: false }).eq("id", id),
