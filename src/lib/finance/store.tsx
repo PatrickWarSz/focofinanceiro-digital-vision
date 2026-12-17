@@ -55,6 +55,8 @@ import {
 import { loadSnapshot, saveSnapshot } from "@/lib/offline/snapshot";
 import { adjacentPeriod, validFinanceYear } from "./year";
 import { buildCopiedPlan, type EstimateGroups } from "./copyPlan";
+import { generateInstallments } from "./installments";
+
 
 /** Converte a linha crua do razão (snake_case do banco) no modelo do app. */
 function toLancamento(row: DividaLancamentoRow): DividaLancamento {
@@ -223,7 +225,7 @@ interface Ctx {
   // Transações
   addTransaction: (mes: MonthKey, t: Omit<Transaction, "id">) => void;
   updateTransaction: (mes: MonthKey, id: string, patch: Partial<Transaction>) => void;
-  removeTransaction: (mes: MonthKey, id: string) => void;
+  removeTransaction: (mes: MonthKey, id: string, modo?: "apenasEsta" | "todasFuturas") => void;
 
   // Contribuições
   addContribution: (mes: MonthKey, c: Omit<Contribution, "id">) => void;
@@ -561,8 +563,40 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         sync(mesApi.setInvoicePago(state.ano, mes, cardId, valor), "setInvoicePago");
       },
 
-      // ---------------- Transações ----------------
+          // ---------------- Transações ----------------
       addTransaction: (mes, t) => {
+        const count = t.parcelas && t.parcelas > 1 ? t.parcelas : 1;
+
+        if (count > 1) {
+          const items = generateInstallments({
+            currentYear: state.ano,
+            currentMonth: mes,
+            baseTransaction: t,
+            totalParcelas: count,
+            startNextMonth: t.proxMes,
+          });
+
+          _setState((s) => {
+            const nextMeses = { ...s.meses };
+            for (const item of items) {
+              if (item.year === s.ano && nextMeses[item.month]) {
+                nextMeses[item.month] = {
+                  ...nextMeses[item.month],
+                  transactions: [item.transaction, ...nextMeses[item.month].transactions],
+                };
+              }
+            }
+            return { ...s, meses: nextMeses };
+          });
+
+          for (const item of items) {
+            sync(transacoesApi.insert(item.id, item.month, item.year, item.transaction), "addTransaction.parcela");
+          }
+
+          toast.success(`${count} parcelas geradas nos meses correspondentes! 📅`);
+          return;
+        }
+
         const id = crypto.randomUUID();
         _setState((s) => {
           const md = s.meses[mes];
@@ -575,7 +609,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           };
         });
         sync(transacoesApi.insert(id, mes, state.ano, t), "addTransaction");
-        // Aporte em meta → soma no guardado (persiste via updateGoal).
+
+        // Aporte em meta → soma no guardado
         if (t.goalId && t.tipo === "saida") {
           const g = state.metas.find((m) => m.id === t.goalId);
           if (g) {
@@ -587,8 +622,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             sync(metasApi.update(g.id, { guardado: novo }), "addTransaction.goalGuardado");
           }
         }
-        // Pagamento de dívida → vira lançamento no razão, vinculado à transação
-        // que acabou de ser criada acima (transacaoId: id) — não duplica caixa.
+        // Pagamento de dívida
         if (t.snowballDebtId && t.tipo === "saida") {
           const debt = state.snowball.find((d) => d.id === t.snowballDebtId);
           if (debt) {
@@ -598,23 +632,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 tipo: "pagamento",
                 valor: t.valor,
                 data: t.data ?? `${periodoKey(state.ano, mes)}-01`,
+                observacao: t.descricao,
                 transacaoId: id,
               })
-              .then(({ data: res, error }) => {
+             .then(({ data: res, error }) => {
                 if (error || !res?.lancamento) {
-                  toast.error(
-                    error?.message ??
-                      "Pagamento registrado no caixa, mas não na Bola de Neve. Confira manualmente.",
-                  );
+                  if (error) toast.error(error.message ?? "Não foi possível registrar o pagamento da dívida.");
                   return;
                 }
-                const lancamento = toLancamento(res.lancamento);
-
+                const lancamentoCriado = toLancamento(res.lancamento);
                 _setState((s) => ({
                   ...s,
                   snowball: s.snowball.map((d) =>
                     d.id === debt.id
-                      ? { ...d, ...recomputeSnowballSaldo(d, [...d.lancamentos, lancamento]) }
+                      ? {
+                          ...d,
+                          valorAtual: Math.max(d.valorAtual - t.valor, 0),
+                          lancamentos: [...d.lancamentos, lancamentoCriado],
+                        }
                       : d,
                   ),
                 }));
@@ -622,6 +657,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           }
         }
       },
+
       updateTransaction: (mes, id, patch) => {
         _setState((s) => {
           const md = s.meses[mes];
@@ -648,8 +684,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (patch.data !== undefined) dbPatch.data = patch.data;
         sync(transacoesApi.update(id, dbPatch), "updateTransaction");
       },
-      removeTransaction: (mes, id) => {
+            removeTransaction: (mes, id, modo) => {
         const antiga = state.meses[mes].transactions.find((t) => t.id === id);
+        if (!antiga) return;
+
+        if (modo === "todasFuturas" && antiga.grupoParcelamentoId) {
+          const groupId = antiga.grupoParcelamentoId;
+          _setState((s) => {
+            const nextMeses = { ...s.meses };
+            for (const m of MONTHS) {
+              nextMeses[m.key] = {
+                ...nextMeses[m.key],
+                transactions: nextMeses[m.key].transactions.filter(
+                  (t) => !(t.id === id || (t.grupoParcelamentoId === groupId && t.status === "previsto")),
+                ),
+              };
+            }
+            return { ...s, meses: nextMeses };
+          });
+          sync(transacoesApi.removeGroupFuturas(groupId, id), "removeTransaction.grupo");
+          return;
+        }
+
         _setState((s) => {
           const md = s.meses[mes];
           return {
@@ -661,41 +717,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           };
         });
         sync(transacoesApi.remove(id), "removeTransaction");
-        // Reverter aporte de meta
-        if (antiga?.goalId && antiga.tipo === "saida") {
-          const g = state.metas.find((m) => m.id === antiga.goalId);
-          if (g) {
-            const novo = Math.max(0, g.guardado - antiga.valor);
-            _setState((s) => ({
-              ...s,
-              metas: s.metas.map((m) => (m.id === g.id ? { ...m, guardado: novo } : m)),
-            }));
-            sync(metasApi.update(g.id, { guardado: novo }), "removeTransaction.goalGuardado");
-          }
-        }
-        // Reverter pagamento de dívida — busca pelo transacao_id no razão local, não
-        // pelo snowballDebtId (que nunca foi persistido em finan_transacoes e some
-        // após um reload). O vínculo real mora em finan_dividas_lancamentos.
-        const debtComLancamento = state.snowball.find((d) =>
-          d.lancamentos.some((l) => l.transacaoId === id),
-        );
-        if (debtComLancamento) {
-          _setState((s) => ({
-            ...s,
-            snowball: s.snowball.map((d) =>
-              d.id === debtComLancamento.id
-                ? {
-                    ...d,
-                    ...recomputeSnowballSaldo(
-                      d,
-                      d.lancamentos.filter((l) => l.transacaoId !== id),
-                    ),
-                  }
-                : d,
-            ),
-          }));
-        }
-        sync(dividaLancamentosApi.reverterPorTransacao(id), "removeTransaction.snowball");
       },
 
       // ---------------- Contribuições ----------------

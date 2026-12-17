@@ -40,6 +40,9 @@ export function monthSummary(state: FinanceState, mes: MonthKey) {
   let pagoNoProxMes = 0;
 
   for (const t of md.transactions) {
+    // Parcela futura ou compromisso previsto não entra no fluxo de caixa real do mês
+    if (t.status === "previsto") continue;
+
     txByCat[t.categoriaId] = (txByCat[t.categoriaId] || 0) + t.valor;
     if (t.tipo === "entrada") entradaReal += t.valor;
     else if (transacaoIdsDeDivida.has(t.id)) {
