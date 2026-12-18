@@ -29,6 +29,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { formatBRL } from "@/lib/finance/format";
+import { parseInitialBalance } from "@/lib/finance/initial-balance";
 import {
   Plus,
   Trash2,
@@ -1186,7 +1187,7 @@ function MonthPage() {
         saidaEstimada={s.saidaEstimadaTotal}
         saidaReal={s.saidaRealTotal}
         saldoEstimado={s.saldoEstimado}
-        saldoReal={s.saldoReal}
+        saldoReal={s.saldoFinalReal}
       />
 
       <SaldoInicialCard mes={mes} summary={s} />
@@ -1410,16 +1411,18 @@ function SaldoInicialCard({
   const prevMonthData = prevPeriod.year === anoAtual ? state.meses[prevPeriod.month] : null;
   const prevSummary = prevMonthData ? monthSummary(state, prevPeriod.month) : null;
   const prevSaldoFinal = prevSummary != null
-    ? (prevMonthData?.saldoInicial ?? 0) + prevSummary.saldoReal
+    ? prevSummary.saldoFinalReal
     : null;
 
   const salvar = () => {
-  const raw = valorTexto.trim().replace(/\./g, "").replace(",", ".");
-  const num = Number(raw);
-  const val = Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
-  patchMonth(mes, { saldoInicial: val != null && val > 0 ? val : null });
-  setEditando(false);
-};
+    const val = parseInitialBalance(valorTexto);
+    if (val === null && valorTexto.trim()) {
+      toast.error("Informe um saldo válido, por exemplo -159,48.");
+      return;
+    }
+    patchMonth(mes, { saldoInicial: val });
+    setEditando(false);
+  };
 
   const usarAnterior = () => {
     if (prevSaldoFinal !== null) {
@@ -1441,7 +1444,7 @@ function SaldoInicialCard({
         <div className="flex items-center gap-2">
           <span className="font-semibold text-foreground">Saldo inicial do mês:</span>
           {informado ? (
-            <span className="font-mono text-sm font-semibold text-primary">
+            <span className={cn("font-mono text-sm font-semibold", (md.saldoInicial ?? 0) < 0 ? "text-destructive" : "text-primary")}>
               {formatBRL(md.saldoInicial ?? 0)}
             </span>
           ) : (
@@ -1481,6 +1484,7 @@ function SaldoInicialCard({
         <div className="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5">
           <Input
             type="text"
+            aria-label="Saldo inicial do mês"
             placeholder="0,00"
             value={valorTexto}
             onChange={(e) => setValorTexto(e.target.value)}
@@ -1510,7 +1514,7 @@ function SaldoInicialCard({
           <span className="text-destructive">{formatBRL(summary.saidaRealTotal)}</span>
           <span>(saídas) =</span>
           <span className="font-semibold text-foreground underline decoration-primary/40">
-            {formatBRL((md.saldoInicial ?? 0) + summary.saldoReal)} (saldo final em caixa)
+            {formatBRL(summary.saldoFinalReal)} (saldo final em caixa)
           </span>
         </div>
       )}
