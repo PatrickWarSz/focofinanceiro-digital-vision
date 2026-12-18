@@ -44,6 +44,7 @@ export function generateInstallments(params: {
   const startOffset = startNextMonth ? 1 : 0;
   const values = calculateInstallmentValues(baseTransaction.valor, count);
   const cleanDesc = baseTransaction.descricao.replace(/\s*\(\d+\/\d+\)$/, "").trim();
+  const groupId = crypto.randomUUID();
 
   const installments: GeneratedInstallment[] = [];
 
@@ -55,7 +56,7 @@ export function generateInstallments(params: {
     }
     const id = crypto.randomUUID();
 
-    // Calcula a data da parcela no calendário
+    // Data correspondente no calendário
     let installmentDate = baseTransaction.data;
     if (installmentDate) {
       const [y, m, d] = installmentDate.split("-");
@@ -85,6 +86,11 @@ export function generateInstallments(params: {
         valor: values[i] ?? baseTransaction.valor,
         parcelas: count,
         proxMes: false,
+        status: i === 0 && !startNextMonth ? "realizado" : "previsto",
+        grupoParcelamentoId: groupId,
+        parcelaAtual: i + 1,
+        totalParcelas: count,
+        valorTotalParcelamento: baseTransaction.valor,
       },
     });
   }

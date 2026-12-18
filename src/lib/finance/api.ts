@@ -169,15 +169,31 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
   for (const row of transacoes.data ?? []) {
     const mes = numberToMonthKey(row.mes);
     meses[mes].transactions.push({
-      id: row.id, data: row.data, tipo: row.tipo, categoriaId: row.categoria_id,
-      descricao: row.descricao, valor: Number(row.valor), formaPagamento: row.forma_pagamento,
-      cardId: row.card_id ?? undefined, parcelas: row.parcelas ?? undefined,
-      proxMes: row.prox_mes, recurrenceId: row.recurrence_id ?? undefined,
+      id: row.id,
+      data: row.data,
+      tipo: row.tipo,
+      categoriaId: row.categoria_id,
+      descricao: row.descricao,
+      valor: Number(row.valor),
+      formaPagamento: row.forma_pagamento,
+      cardId: row.card_id ?? undefined,
+      parcelas: row.parcelas ?? undefined,
+      proxMes: row.prox_mes,
+      status: (row.status as "realizado" | "previsto") ?? "realizado",
+      grupoParcelamentoId: row.grupo_parcelamento_id ?? undefined,
+      parcelaAtual: row.parcela_atual ?? undefined,
+      totalParcelas: row.total_parcelas ?? undefined,
+      valorTotalParcelamento: row.valor_total_parcelamento != null ? Number(row.valor_total_parcelamento) : undefined,
+      recurrenceId: row.recurrence_id ?? undefined,
     });
+
   }
   for (const row of notas.data ?? []) {
-    meses[numberToMonthKey(row.mes)].notas = row.notas ?? "";
+    const mk = numberToMonthKey(row.mes);
+    meses[mk].notas = row.notas ?? "";
+    meses[mk].saldoInicial = row.saldo_inicial != null ? Number(row.saldo_inicial) : null;
   }
+
 
   const faturaInicialByCard: Record<string, Partial<Record<MonthKey, number>>> = {};
   for (const row of faturaInicial.data ?? []) {
@@ -191,8 +207,14 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
       id: c.id, nome: c.nome, grupo: c.grupo, cor: c.cor ?? undefined,
     })),
     cartoes: (cartoes.data ?? []).map((c) => ({
-      id: c.id, nome: c.nome, faturaInicial: faturaInicialByCard[c.id] ?? {},
+      id: c.id,
+      nome: c.nome,
+      diaFechamento: c.dia_fechamento != null ? Number(c.dia_fechamento) : null,
+      diaVencimento: c.dia_vencimento != null ? Number(c.dia_vencimento) : null,
+      limite: c.limite != null ? Number(c.limite) : null,
+      faturaInicial: faturaInicialByCard[c.id] ?? {},
     })),
+
     meses,
     recorrencias: (recorrencias.data ?? []).map((r) => ({
       id: r.id, ativo: r.ativo, tipo: r.tipo, categoriaId: r.categoria_id,
@@ -242,7 +264,22 @@ export const categoriasApi = {
 // Cartões
 // ============================================================================
 export const cartoesApi = {
-  insert: (id: string, nome: string) => supabase.from("finan_cartoes").insert({ id, nome }),
+  insert: (
+    id: string,
+    dados: { nome: string; diaFechamento?: number | null; diaVencimento?: number | null; limite?: number | null } | string,
+  ) => {
+    const payload =
+      typeof dados === "string"
+        ? { id, nome: dados }
+        : {
+            id,
+            nome: dados.nome,
+            dia_fechamento: dados.diaFechamento ?? null,
+            dia_vencimento: dados.diaVencimento ?? null,
+            limite: dados.limite ?? null,
+          };
+    return supabase.from("finan_cartoes").insert(payload as any);
+  },
   update: (id: string, patch: Record<string, unknown>) =>
     supabase.from("finan_cartoes").update(patch).eq("id", id),
   remove: (id: string) => supabase.from("finan_cartoes").update({ ativo: false }).eq("id", id),
@@ -317,28 +354,71 @@ export const mesApi = {
       { ano, mes: monthKeyToNumber(mes), notas },
       { onConflict: "workspace_id,ano,mes" },
     ),
+  setSaldoInicial: (ano: number, mes: MonthKey, saldoInicial: number | null) =>
+    supabase.from("finan_mes_notas").upsert(
+      { ano, mes: monthKeyToNumber(mes), saldo_inicial: saldoInicial },
+      { onConflict: "workspace_id,ano,mes" },
+    ),
 };
+
 
 // ============================================================================
 // Transações
 // ============================================================================
 export const transacoesApi = {
-  insert: (id: string, mes: MonthKey, ano: number, t: {
-    tipo: string; categoriaId: string; descricao: string; valor: number;
-    formaPagamento: string; cardId?: string; parcelas?: number; proxMes?: boolean;
-    recurrenceId?: string; data?: string;
-  }) =>
+  insert: (
+    id: string,
+    mes: MonthKey,
+    ano: number,
+    t: {
+      tipo: string;
+      categoriaId: string;
+      descricao: string;
+      valor: number;
+      formaPagamento: string;
+      cardId?: string;
+      parcelas?: number;
+      proxMes?: boolean;
+      recurrenceId?: string;
+      data?: string;
+      status?: "realizado" | "previsto";
+      grupoParcelamentoId?: string;
+      parcelaAtual?: number;
+      totalParcelas?: number;
+      valorTotalParcelamento?: number;
+    },
+  ) =>
     supabase.from("finan_transacoes").insert({
       id,
       data: t.data ?? `${ano}-${String(monthKeyToNumber(mes)).padStart(2, "0")}-01`,
-      tipo: t.tipo, categoria_id: t.categoriaId, descricao: t.descricao, valor: t.valor,
-      forma_pagamento: t.formaPagamento, card_id: t.cardId ?? null, parcelas: t.parcelas ?? null,
-      prox_mes: t.proxMes ?? false, recurrence_id: t.recurrenceId ?? null,
-    }),
+      tipo: t.tipo,
+      categoria_id: t.categoriaId,
+      descricao: t.descricao,
+      valor: t.valor,
+      forma_pagamento: t.formaPagamento,
+      card_id: t.cardId ?? null,
+      parcelas: t.parcelas ?? null,
+      prox_mes: t.proxMes ?? false,
+      recurrence_id: t.recurrenceId ?? null,
+      status: t.status ?? "realizado",
+      grupo_parcelamento_id: t.grupoParcelamentoId ?? null,
+      parcela_atual: t.parcelaAtual ?? null,
+      total_parcelas: t.totalParcelas ?? null,
+      valor_total_parcelamento: t.valorTotalParcelamento ?? null,
+    } as any),
   update: (id: string, patch: Record<string, unknown>) =>
     supabase.from("finan_transacoes").update(patch).eq("id", id),
   remove: (id: string) => supabase.from("finan_transacoes").delete().eq("id", id),
+  removeGroupFuturas: async (grupoId: string, currentId: string) => {
+    await supabase.from("finan_transacoes").delete().eq("id", currentId);
+    return supabase
+      .from("finan_transacoes")
+      .delete()
+      .eq("grupo_parcelamento_id", grupoId)
+      .eq("status", "previsto");
+  },
 };
+
 
 // ============================================================================
 // Dívidas do mês

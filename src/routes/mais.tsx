@@ -9,6 +9,8 @@ import {
   Settings,
   ChevronRight,
   Scale,
+  CreditCard,
+  Tags,
 } from "lucide-react";
 
 
@@ -32,6 +34,8 @@ const PLANEJAMENTO: {
   title: string;
   description: string;
 }[] = [
+  { to: "/cartoes", icon: CreditCard, title: "Cartões e faturas", description: "Seus cartões e faturas por mês." },
+  { to: "/categorias", icon: Tags, title: "Categorias", description: "Organização de entradas e gastos." },
   { to: "/calendario", icon: CalendarCheck, title: "Calendário", description: "Contas e vencimentos do mês." },
   { to: "/metas", icon: Target, title: "Metas", description: "Objetivos e aportes mensais." },
   { to: "/dividas", icon: Snowflake, title: "Bola de Neve", description: "Estratégia de quitação de dívidas." },
@@ -82,7 +86,7 @@ function MaisPage() {
         to="/configuracoes"
         icon={Settings}
         title="Configurações"
-        description="Categorias, cartões, assinatura e preferências."
+        description="Assinatura, integrações e backup dos dados."
       />
     </AppShell>
   );

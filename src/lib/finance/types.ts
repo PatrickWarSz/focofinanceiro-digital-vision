@@ -157,6 +157,9 @@ export interface Category {
 export interface Card {
   id: string;
   nome: string;
+  diaFechamento?: number | null;
+  diaVencimento?: number | null;
+  limite?: number | null;
   /** Saldo inicial da fatura por mês (compras anteriores). */
   faturaInicial: Partial<Record<MonthKey, number>>;
 }
@@ -194,6 +197,13 @@ export interface Transaction {
   snowballDebtId?: string;
   parcelas?: number;
   proxMes?: boolean;
+  /** Status da transação: 'realizado' ou 'previsto' (parcela futura) */
+  status?: "realizado" | "previsto";
+  /** Vínculo entre todas as parcelas do mesmo grupo */
+  grupoParcelamentoId?: string;
+  parcelaAtual?: number;
+  totalParcelas?: number;
+  valorTotalParcelamento?: number;
   /** Gerada por recorrência (id da regra). */
   recurrenceId?: string;
   /** Observação livre (preenchida por integrações; a tela ainda não edita). */
@@ -238,7 +248,9 @@ export interface MonthData {
   contributions: Contribution[];
   transactions: Transaction[];
   notas?: string;
+  saldoInicial?: number | null;
 }
+
 
 export interface FinanceState {
   categorias: Category[];

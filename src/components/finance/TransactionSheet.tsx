@@ -304,11 +304,22 @@ export function TransactionSheet({ mes, open, onOpenChange, editing }: Props) {
               <Label className="mb-1.5 block text-xs">Data</Label>
               <Input type="date" value={data} onChange={(e) => setData(e.target.value)} />
             </div>
-            <div>
+                      <div>
               <Label className="mb-1.5 block text-xs">Parcelas</Label>
               <Input type="number" min={1} value={parcelas} onChange={(e) => setParcelas(parseInt(e.target.value) || 1)} />
             </div>
           </div>
+
+          {parcelas > 1 && (
+            <div className="rounded-md border border-border bg-muted/40 p-2.5 text-[11px] text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                {parcelas}x de ~{formatBRL((parseFloat(valor.replace(",", ".")) || 0) / parcelas)}
+              </span>
+              <p className="mt-0.5">
+                A 1ª parcela cai no mês selecionado. As próximas {parcelas - 1} parcelas serão criadas automaticamente nos meses seguintes como previstas.
+              </p>
+            </div>
+          )}
 
           <label className="flex cursor-pointer items-start gap-3 rounded-md border border-border bg-surface p-3">
             <input
