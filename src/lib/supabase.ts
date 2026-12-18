@@ -1,5 +1,14 @@
 import { createClient } from "@supabase/supabase-js";
 
+import {
+  COMPARTILHADO_MAX_AGE_SEGUNDOS,
+  SESSAO_MAX_AGE_SEGUNDOS,
+  migrarCookieSessaoLegado,
+  montarCookieEscrita,
+  montarCookieRemocao,
+  type EscopoCookie,
+} from "./session-cookie";
+
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const PROJECT_REF = SUPABASE_URL?.match(/^https:\/\/([^.]+)\./)?.[1] ?? "vexo";
@@ -9,19 +18,8 @@ const FINANCE_AUTH_STORAGE_KEY = `sb-${PROJECT_REF}-financeiro-auth-token`;
 const FINANCE_AUTH_PENDING_KEY = "vexo:foco-financeiro:auth-pending";
 const SHARED_AUTH_BACKUP_KEY = "vexo:foco-financeiro:shared-auth-backup";
 
-function getCookieDomainAttribute() {
-  if (typeof window === "undefined") return "";
-  const hostname = window.location.hostname;
-  if (hostname === "localhost" || hostname === "127.0.0.1") return "";
-  if (hostname.endsWith(".vexodev.com.br") || hostname === "vexodev.com.br") {
-    return "domain=.vexodev.com.br; ";
-  }
-  return "";
-}
-
-function getSecureAttribute() {
-  if (typeof window === "undefined") return "secure";
-  return window.location.protocol === "https:" ? "secure" : "";
+function ambiente() {
+  return { hostname: window.location.hostname, protocol: window.location.protocol };
 }
 
 function readCookie(key: string) {
@@ -31,16 +29,15 @@ function readCookie(key: string) {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-function writeCookie(key: string, value: string, maxAge = 31_536_000) {
+// Sessão do app: só deste site, 30 dias renovados a cada uso (ver session-cookie.ts).
+function writeCookie(key: string, value: string, maxAge = SESSAO_MAX_AGE_SEGUNDOS, escopo: EscopoCookie = "app") {
   if (typeof document === "undefined") return;
-  const secure = getSecureAttribute();
-  document.cookie = `${key}=${encodeURIComponent(value)}; ${getCookieDomainAttribute()}path=/; max-age=${maxAge}; SameSite=Lax${secure ? `; ${secure}` : ""}`;
+  document.cookie = montarCookieEscrita(key, value, { maxAge, escopo }, ambiente());
 }
 
-function removeCookie(key: string) {
+function removeCookie(key: string, escopo: EscopoCookie = "app") {
   if (typeof document === "undefined") return;
-  const secure = getSecureAttribute();
-  document.cookie = `${key}=; ${getCookieDomainAttribute()}path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${secure ? `; ${secure}` : ""}`;
+  document.cookie = montarCookieRemocao(key, escopo, ambiente());
 }
 
 function getSessionStorageItem(key: string) {
@@ -57,7 +54,7 @@ function setSessionStorageItem(key: string, value: string) {
   try {
     window.sessionStorage.setItem(key, value);
   } catch {
-    writeCookie(key, value, 600);
+    writeCookie(key, value, 600, "app");
   }
 }
 
@@ -80,6 +77,7 @@ const cookieStorage = {
   },
   removeItem: (key: string) => {
     removeCookie(key);
+    removeCookie(key, "compartilhado"); // limpa também o cookie antigo de domínio inteiro
   },
 };
 
@@ -101,14 +99,27 @@ export function completeFinanceAuthHandoff() {
   }
 
   if (previousSharedSession) {
-    writeCookie(SHARED_AUTH_STORAGE_KEY, previousSharedSession);
+    writeCookie(SHARED_AUTH_STORAGE_KEY, previousSharedSession, COMPARTILHADO_MAX_AGE_SEGUNDOS, "compartilhado");
   } else if (hasNewFinanceSession) {
-    removeCookie(SHARED_AUTH_STORAGE_KEY);
+    removeCookie(SHARED_AUTH_STORAGE_KEY, "compartilhado");
   }
 
   removeSessionStorageItem(FINANCE_AUTH_PENDING_KEY);
   removeSessionStorageItem(SHARED_AUTH_BACKUP_KEY);
   return hasNewFinanceSession;
+}
+
+// Uma vez por aparelho: troca o cookie antigo (domínio inteiro, 1 ano) pelo novo (só este site).
+if (typeof window !== "undefined") {
+  migrarCookieSessaoLegado({
+    chaves: [FINANCE_AUTH_STORAGE_KEY, `${FINANCE_AUTH_STORAGE_KEY}-code-verifier`],
+    amb: ambiente(),
+    cookies: { ler: readCookie, escrever: (c) => void (document.cookie = c) },
+    flag: {
+      getItem: (k) => window.localStorage.getItem(k),
+      setItem: (k, v) => window.localStorage.setItem(k, v),
+    },
+  });
 }
 
 export const supabase =

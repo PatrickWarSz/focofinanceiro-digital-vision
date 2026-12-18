@@ -30,3 +30,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Segredos e configuração local: NUNCA versionar.
+# Use .env.example como modelo e configure os valores reais no painel do host.
+.env
+.env.*
+!.env.example
+*.pem
+*.key

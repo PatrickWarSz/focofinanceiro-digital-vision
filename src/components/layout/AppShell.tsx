@@ -7,7 +7,6 @@ import {
   Moon,
   Sun,
   Snowflake,
-  Sparkles,
   Home,
   BarChart3,
   LayoutGrid,
@@ -93,7 +92,6 @@ function MobileBottomNav() {
   const items = [
     { to: "/mes/$mes", params: { mes: mesAtual }, icon: Home, label: "Mês", match: "/mes" },
     { to: "/metas", icon: Target, label: "Metas" },
-    { to: "/coach", icon: Sparkles, label: "IA" },
     { to: "/ano", icon: BarChart3, label: "Ano" },
     { to: "/mais", icon: LayoutGrid, label: "Mais" },
   ] as const;
@@ -106,7 +104,6 @@ function MobileBottomNav() {
         const match = "match" in it ? it.match : it.to;
         const active = pathname === match || pathname.startsWith(match + "/");
         const Icon = it.icon;
-        const isCoach = it.to === "/coach";
         const linkProps = "params" in it
           ? { to: it.to, params: it.params }
           : { to: it.to };
@@ -119,7 +116,7 @@ function MobileBottomNav() {
               active ? "text-primary" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className={cn("size-5", isCoach && !active && "text-primary")} />
+            <Icon className="size-5" />
             <span>{it.label}</span>
           </Link>
         );
@@ -165,19 +162,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               <Home className="size-4 shrink-0" />
               <span className="truncate">Início <span className="ml-1 text-[10px] text-muted-foreground">(mês atual)</span></span>
-            </Link>
-            <Link
-              to="/coach"
-              className={cn(
-                "group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-all",
-                "bg-gradient-to-r from-primary/10 via-primary/5 to-transparent text-foreground hover:from-primary/15 hover:via-primary/8",
-              )}
-            >
-              <Sparkles className="size-4 shrink-0 text-primary" />
-              <span className="font-medium">Consultor IA</span>
-              <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-primary">
-                novo
-              </span>
             </Link>
 
             <NavLink to="/calendario" icon={CalendarCheck}>Calendário</NavLink>

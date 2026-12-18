@@ -2,11 +2,22 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Sparkles, AlertTriangle } from "lucide-react";
 import { completeFinanceAuthHandoff, prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
 import { getMyWorkspaceInfo, createFinanceiroCheckout } from "@/lib/finance/api";
+import { sairDoFinanceiro } from "@/lib/finance/sair";
+import { CHAVE_ACESSO_LIBERADO, limparDadosLocaisDoNavegador } from "@/lib/local-data";
+import { Button } from "@/components/ui/button";
 
 const AUTH_HUB_URL =
   (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ?? "https://auth.vexodev.com.br";
 
-function redirectToLogin() {
+async function redirectToLogin() {
+  // Sessão caiu ou saída concluída: nada de dado financeiro fica para a próxima pessoa
+  // deste aparelho. A fila de envio é mantida aqui para não perder lançamento offline
+  // (no "Sair" normal a fila já foi tratada antes, em sairDoFinanceiro).
+  try {
+    await limparDadosLocaisDoNavegador({ manterFilaPendente: true });
+  } catch {
+    /* limpeza é melhor esforço: o redirecionamento não pode travar */
+  }
   prepareFinanceAuthRedirect();
   window.location.href = `${AUTH_HUB_URL}?app=financeiro&redirect=${encodeURIComponent(
     window.location.origin,
@@ -21,7 +32,7 @@ type GuardState = "checking" | "no-module" | "expired" | "ok";
 
 // Último acesso validado neste aparelho. Sem internet não dá pra consultar a
 // assinatura — e travar o app justamente offline seria o pior dos mundos.
-const ACCESS_CACHE_KEY = "focofinanceiro:acesso-liberado:v1";
+const ACCESS_CACHE_KEY = CHAVE_ACESSO_LIBERADO;
 
 function marcarAcessoLiberado() {
   try {
@@ -69,8 +80,8 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
   };
 
   const handleLogout = async () => {
-    await signOutFinanceiroOnly();
-    redirectToLogin();
+    if ((await sairDoFinanceiro()) === "cancelado") return;
+    void redirectToLogin();
   };
 
   return (
@@ -114,8 +125,8 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
  */
 function TrialInviteScreen() {
   const handleLogout = async () => {
-    await signOutFinanceiroOnly();
-    redirectToLogin();
+    if ((await sairDoFinanceiro()) === "cancelado") return;
+    void redirectToLogin();
   };
 
   const handleRetry = () => window.location.reload();

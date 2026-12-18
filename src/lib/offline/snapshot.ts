@@ -7,8 +7,9 @@
 import { get, set, del } from "idb-keyval";
 
 import type { FinanceState } from "@/lib/finance/types";
+import { PREFIXO_SNAPSHOT } from "@/lib/local-data";
 
-const KEY_PREFIX = "focofin:snapshot:";
+const KEY_PREFIX = PREFIXO_SNAPSHOT;
 
 function key(ano: number) {
   return `${KEY_PREFIX}${ano}`;

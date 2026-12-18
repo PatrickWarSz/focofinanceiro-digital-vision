@@ -20,7 +20,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowRight, Settings, Sparkles, TrendingUp } from "lucide-react";
+import { ArrowRight, Settings, TrendingUp } from "lucide-react";
 import { ProjecaoAnual } from "@/components/finance/ProjecaoAnual";
 import { projetar12Meses } from "@/lib/finance/calculations";
 
@@ -151,22 +151,6 @@ function DashboardPage() {
         }
       >
         <ProjecaoAnual resultado={projetar12Meses(state)} />
-      </Section>
-
-      <Section
-        title="Quer uma leitura em texto desses números?"
-        description="O Consultor IA já conhece seu ano inteiro — pergunta e ele te explica em linguagem simples."
-        className="mt-6"
-      >
-        <Link
-          to="/coach"
-          className="group flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-4 transition-colors hover:bg-primary/[0.07]"
-        >
-          <span className="flex items-center gap-2.5 text-sm font-medium text-foreground">
-            <Sparkles className="size-4 text-primary" /> Abrir Consultor IA
-          </span>
-          <ArrowRight className="size-4 text-primary transition-transform group-hover:translate-x-0.5" />
-        </Link>
       </Section>
 
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">

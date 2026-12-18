@@ -8,7 +8,6 @@ import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
 import { calcHealthScore } from "@/lib/finance/calculations";
 
 import { TransactionSheet } from "@/components/finance/TransactionSheet";
-import { VoiceCapture } from "@/components/finance/VoiceCapture";
 import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { periodoKey } from "@/lib/finance/monthMap";
@@ -1182,18 +1181,7 @@ function MonthPage() {
         <SmartAlerts mes={mes} />
       </div>
 
-      <VoiceCapture open={voiceOpen} onOpenChange={setVoiceOpen} mes={mes} />
-
-      {/* FAB mobile de voz — empilhado acima do FAB de novo lançamento */}
-      <button
-        onClick={() => setVoiceOpen(true)}
-        aria-label="Lançar por voz"
-        className="fixed right-4 z-30 grid size-14 place-items-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform hover:scale-105 active:scale-95 md:hidden"
-        style={{ bottom: "calc(9.5rem + env(safe-area-inset-bottom))" }}
-      >
-        <Mic className="size-6" />
-      </button>
-
+    
       {hasNoCats && (
         <div className="mb-4">
           <OnboardingCard />

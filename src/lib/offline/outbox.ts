@@ -9,6 +9,8 @@
 
 import { get, set } from "idb-keyval";
 
+import { CHAVE_FILA_OUTBOX } from "@/lib/local-data";
+
 import {
   categoriasApi,
   cartoesApi,
@@ -20,7 +22,7 @@ import {
   snowballApi,
 } from "@/lib/finance/api";
 
-const QUEUE_KEY = "focofin:outbox:v1";
+const QUEUE_KEY = CHAVE_FILA_OUTBOX;
 const RETRY_MS = 15_000;
 
 type ApiFn = (...args: never[]) => PromiseLike<unknown>;
@@ -216,6 +218,18 @@ export function startOutbox(): void {
 
 export function clearSyncError(): void {
   lastError = null;
+  emit();
+}
+
+/** Logout: esquece a fila em memória e o retry, para nada ser regravado depois da limpeza. */
+export function esquecerFilaEmMemoria(): void {
+  queue = [];
+  loaded = true;
+  lastError = null;
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
   emit();
 }
 

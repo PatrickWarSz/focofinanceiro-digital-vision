@@ -10,6 +10,7 @@ const base: IntegracoesViewProps = {
   atividade: [],
   agora: new Date("2026-12-16T15:00:00Z"),
   onGerar: noop,
+  onConectar: noop,
   onRevogar: noop,
   onFecharChaveNova: () => {},
   onCopiar: () => {},
@@ -81,5 +82,74 @@ describe("tela de Integrações", () => {
   test("atividade vazia e erro de carregamento", () => {
     expect(html({ atividade: [] })).toContain("Nenhuma atividade ainda");
     expect(html({ chaves: null, atividade: null, erro: "Sessão expirada. Entre de novo." })).toContain("Sessão expirada");
+  });
+
+  test("sem chave ainda: mostra o bloco simples com o botão grande e não mostra o texto", () => {
+    const h = html({ chaves: [] });
+    expect(h).toContain("Conectar meu assistente");
+    expect(h).toContain("Seu assistente lança seus gastos por você");
+    expect(h).toContain("h-14");
+    expect(h).not.toContain("Copiar texto");
+    expect(h).not.toContain("<textarea");
+  });
+
+  test("ordem para leigo: botão, depois chave, depois o passo a passo técnico recolhido", () => {
+    const completa = "ffk_" + "b".repeat(64);
+    const h = html({ chaves: [chave({ nome: "Meu assistente" })], chaveNova: { id: "k1", nome: "Meu assistente", chave: completa, prefixo: "ffk_bbbbbbbb", escopos: ["read", "write"] } });
+    const iBotao = h.indexOf("Conectar meu assistente");
+    const iTexto = h.indexOf("Copiar texto");
+    const iChave = h.indexOf("guarde agora");
+    const iTecnico = h.indexOf("Para quem entende de tecnologia");
+    const iLista = h.indexOf("Suas chaves");
+    expect(iBotao).toBeGreaterThan(-1);
+    expect(iBotao).toBeLessThan(iTexto);
+    expect(iTexto).toBeLessThan(iChave);
+    expect(iChave).toBeLessThan(iTecnico);
+    expect(iTecnico).toBeLessThan(iLista);
+    // recolhido por padrão: <details> sem o atributo open
+    expect(h).toMatch(/<details class="group[^"]*">/);
+    expect(h).not.toMatch(/<details[^>]* open/);
+  });
+
+  test("com a chave recém-criada: texto pronto aparece SEM a chave; a chave aparece só no aviso amarelo", () => {
+    const completa = "ffk_" + "c".repeat(64);
+    const h = html({ chaves: [chave({ nome: "Meu assistente" })], chaveNova: { id: "k1", nome: "Meu assistente", chave: completa, prefixo: "ffk_cccccccc", escopos: ["read", "write"] } });
+    const area = h.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/);
+    expect(area).not.toBeNull();
+    expect(area![1]).toContain("https://financeiro.vexodev.com.br/llms.txt");
+    expect(area![1]).not.toContain("ffk_");
+    expect(h).toContain("readOnly=\"\"");
+    expect(h.split(completa).length - 1).toBe(1); // a chave inteira aparece uma única vez na tela
+    expect(h).toContain("Esta é sua chave. Guarde no cofre do seu assistente quando ele pedir. Não cole em conversa nem mande foto dela.");
+    expect(h).toContain("Copiar texto");
+    expect(h).toContain("Copiar chave");
+  });
+
+  test("assistente já conectado numa visita nova: mostra o texto e a opção de trocar, sem mostrar chave", () => {
+    const h = html({ chaves: [chave({ nome: "Meu assistente" })] });
+    expect(h).toContain("Seu assistente já tem uma chave de acesso");
+    expect(h).toContain("Copiar texto");
+    expect(h).toContain("Trocar a chave do meu assistente");
+    expect(h).not.toContain("guarde agora");
+    expect(h).not.toMatch(/ffk_[0-9a-f]{20}/);
+  });
+
+  test("chave do botão é uma chave normal: aparece na lista com permissão Consultar e lançar e Revogar", () => {
+    const h = html({ chaves: [chave({ nome: "Meu assistente" })] });
+    expect(h).toContain("Consultar e lançar");
+    expect(h).toContain("Revogar");
+  });
+
+  test("passo a passo técnico continua inteiro, só recolhido", () => {
+    const h = html({});
+    expect(h).toContain("Para quem entende de tecnologia");
+    expect(h).toContain("Endereço MCP");
+    expect(h).toContain("Manual em texto (llms.txt)");
+  });
+
+  test("caixa de texto selecionável e rótulo acessível", () => {
+    const h = html({ chaves: [chave({ nome: "Meu assistente" })] });
+    expect(h).toContain('for="texto-assistente"');
+    expect(h).toContain('id="texto-assistente"');
   });
 });

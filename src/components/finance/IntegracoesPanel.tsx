@@ -5,10 +5,14 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  CheckCircle2,
   Copy,
   KeyRound,
+  Loader2,
   Plug,
   Plus,
+  RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -35,6 +39,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import {
+  chavesDoAssistente,
+  conectarAssistente,
+  copiarParaAreaDeTransferencia,
   dataHora,
   descricaoCodigo,
   descricaoOperacao,
@@ -42,6 +49,8 @@ import {
   escoposTexto,
   statusChave,
   tempoRelativo,
+  textoProntoAssistente,
+  MENSAGEM_FALHA_CONECTAR,
   type AtividadeAgente,
   type ChaveAgente,
 } from "@/lib/finance/integracoes";
@@ -64,9 +73,12 @@ export interface IntegracoesViewProps {
   chaveNova?: ChaveNova | null;
   agora?: Date;
   onGerar: (nome: string, podeLancar: boolean) => Promise<void>;
+  /** Botão "Conectar meu assistente". Com trocar=true, a chave anterior do assistente é revogada. */
+  onConectar: (opcoes?: { trocar?: boolean }) => Promise<void>;
   onRevogar: (id: string) => Promise<void>;
   onFecharChaveNova: () => void;
-  onCopiar: (texto: string, rotulo: string) => void;
+  /** Devolve false se não conseguiu copiar; qualquer outro retorno conta como copiado. */
+  onCopiar: (texto: string, rotulo: string) => void | boolean | Promise<boolean | void>;
 }
 
 function Passo({ n, children }: { n: number; children: React.ReactNode }) {
@@ -87,7 +99,7 @@ function LinhaEndereco({
 }: {
   rotulo: string;
   valor: string;
-  onCopiar: (texto: string, rotulo: string) => void;
+  onCopiar: IntegracoesViewProps["onCopiar"];
 }) {
   return (
     <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2">
@@ -105,6 +117,185 @@ function LinhaEndereco({
         <Copy className="size-4" />
       </Button>
     </div>
+  );
+}
+
+
+function useCopiar(onCopiar: IntegracoesViewProps["onCopiar"]) {
+  const [estado, setEstado] = useState<"idle" | "copiado" | "falhou">("idle");
+  useEffect(() => {
+    if (estado !== "copiado") return;
+    const t = setTimeout(() => setEstado("idle"), 3500);
+    return () => clearTimeout(t);
+  }, [estado]);
+  const copiar = async (texto: string, rotulo: string) => {
+    try {
+      const r = await onCopiar(texto, rotulo);
+      setEstado(r === false ? "falhou" : "copiado");
+    } catch {
+      setEstado("falhou");
+    }
+  };
+  return { estado, copiar };
+}
+
+function ConectarAssistente({
+  origin,
+  conectado,
+  mostrarTexto,
+  onConectar,
+  onCopiar,
+}: {
+  origin: string;
+  conectado: boolean;
+  mostrarTexto: boolean;
+  onConectar: IntegracoesViewProps["onConectar"];
+  onCopiar: IntegracoesViewProps["onCopiar"];
+}) {
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [trocando, setTrocando] = useState(false);
+  const texto = textoProntoAssistente(origin);
+  const { estado, copiar } = useCopiar(onCopiar);
+
+  const conectar = async (trocar: boolean) => {
+    setBusy(true);
+    setErro(null);
+    try {
+      await onConectar({ trocar });
+    } catch (e) {
+      setErro(e instanceof Error && e.message ? e.message : MENSAGEM_FALHA_CONECTAR);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      aria-labelledby="conectar-titulo"
+      className="rounded-xl border border-primary/30 bg-primary/5 p-5 sm:p-6"
+    >
+      <h3 id="conectar-titulo" className="flex items-center gap-2 text-xl font-semibold">
+        <Sparkles className="size-5 text-primary" /> Conectar meu assistente
+      </h3>
+      <p className="mt-2 text-base text-foreground/90">
+        Seu assistente lança seus gastos por você. Você só conversa com ele, por texto ou áudio, e os lançamentos
+        aparecem aqui.
+      </p>
+
+      {!mostrarTexto && (
+        <Button
+          type="button"
+          size="lg"
+          className="mt-5 h-14 w-full text-base font-semibold sm:w-auto sm:px-10"
+          onClick={() => conectar(false)}
+          disabled={busy}
+          aria-busy={busy}
+        >
+          {busy ? (
+            <>
+              <Loader2 className="mr-2 size-5 animate-spin" /> Conectando...
+            </>
+          ) : (
+            "Conectar meu assistente"
+          )}
+        </Button>
+      )}
+
+      {erro && (
+        <p role="alert" className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {erro}
+        </p>
+      )}
+
+      {mostrarTexto && (
+        <div className="mt-5 space-y-3">
+          {conectado && (
+            <p className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="size-4" /> Seu assistente já tem uma chave de acesso.
+            </p>
+          )}
+          <ol className="space-y-1.5 text-sm text-foreground">
+            <li>
+              <strong>1.</strong> Toque em <strong>Copiar texto</strong>.
+            </li>
+            <li>
+              <strong>2.</strong> Cole na conversa com o seu assistente.
+            </li>
+            <li>
+              <strong>3.</strong> Quando ele pedir a chave, guarde no cofre dele (ela aparece logo abaixo).
+            </li>
+          </ol>
+          <label htmlFor="texto-assistente" className="block text-sm font-medium">
+            Texto para colar na conversa
+          </label>
+          <textarea
+            id="texto-assistente"
+            readOnly
+            rows={11}
+            value={texto}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full resize-y rounded-md border border-border bg-background p-3 text-sm leading-relaxed text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <Button
+            type="button"
+            size="lg"
+            className="h-14 w-full text-base font-semibold sm:w-auto sm:px-10"
+            onClick={() => copiar(texto, "Texto")}
+          >
+            {estado === "copiado" ? (
+              <>
+                <Check className="mr-2 size-5" /> Texto copiado!
+              </>
+            ) : (
+              <>
+                <Copy className="mr-2 size-5" /> Copiar texto
+              </>
+            )}
+          </Button>
+          <p aria-live="polite" className="min-h-5 text-sm">
+            {estado === "copiado" && (
+              <span className="text-emerald-700 dark:text-emerald-400">Pronto. Agora cole na conversa com o seu assistente.</span>
+            )}
+            {estado === "falhou" && (
+              <span className="text-destructive">
+                Não consegui copiar sozinho. Toque dentro da caixa, selecione todo o texto e copie.
+              </span>
+            )}
+          </p>
+
+          <div className="border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-10 text-muted-foreground"
+              onClick={() => setTrocando(true)}
+              disabled={busy}
+            >
+              <RefreshCw className="mr-1.5 size-3.5" /> Trocar a chave do meu assistente
+            </Button>
+            <p className="px-3 text-xs text-muted-foreground">Use se perdeu a chave ou vai conectar outro assistente.</p>
+          </div>
+        </div>
+      )}
+
+      <AlertDialog open={trocando} onOpenChange={setTrocando}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Trocar a chave do seu assistente?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Vamos gerar uma chave nova. A chave anterior para de funcionar na hora, e o seu assistente vai precisar
+              guardar a nova no cofre dele. Os lançamentos que ele já fez continuam aqui.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => conectar(true)}>Trocar a chave</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   );
 }
 
@@ -201,19 +392,77 @@ export function IntegracoesView({
   chaveNova,
   agora,
   onGerar,
+  onConectar,
   onRevogar,
   onFecharChaveNova,
   onCopiar,
 }: IntegracoesViewProps) {
   const end = enderecos(origin);
+  const conectado = chavesDoAssistente(chaves).length > 0;
+  const copiarChave = useCopiar(onCopiar);
   const [revogando, setRevogando] = useState<ChaveAgente | null>(null);
   const ativas = (chaves ?? []).filter((c) => statusChave(c) === "ativa");
   const revogadas = (chaves ?? []).filter((c) => statusChave(c) === "revogada");
 
   return (
     <div className="space-y-8">
-      {/* Passo a passo */}
-      <div className="rounded-lg border border-border bg-muted/20 p-4">
+      {/* Bloco principal para leigos */}
+      <ConectarAssistente
+        origin={origin}
+        conectado={conectado}
+        mostrarTexto={conectado || Boolean(chaveNova)}
+        onConectar={onConectar}
+        onCopiar={onCopiar}
+      />
+
+      {/* Chave recém-criada */}
+      {chaveNova && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
+          <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="size-4" /> Chave criada: guarde agora
+          </div>
+          <p className="mb-3 text-sm text-amber-900 dark:text-amber-100">
+            Esta é sua chave. Guarde no cofre do seu assistente quando ele pedir. Não cole em conversa nem mande foto
+            dela. Ela aparece só desta vez; se perder, é só trocar por uma nova.
+          </p>
+          <div className="flex items-center gap-2 rounded-md border border-amber-300/60 bg-white px-3 py-2 dark:bg-background">
+            <code className="min-w-0 flex-1 select-all break-all font-mono text-xs">{chaveNova.chave}</code>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 shrink-0 px-4"
+              onClick={() => copiarChave.copiar(chaveNova.chave, "Chave")}
+            >
+              {copiarChave.estado === "copiado" ? (
+                <>
+                  <Check className="mr-1.5 size-4" /> Chave copiada!
+                </>
+              ) : (
+                <>
+                  <Copy className="mr-1.5 size-4" /> Copiar chave
+                </>
+              )}
+            </Button>
+          </div>
+          {copiarChave.estado === "falhou" && (
+            <p className="mt-2 text-sm text-destructive">
+              Não consegui copiar sozinho. Toque na chave, selecione e copie.
+            </p>
+          )}
+          <div className="mt-3 flex justify-end">
+            <Button type="button" size="sm" variant="ghost" onClick={onFecharChaveNova}>
+              <Check className="mr-1.5 size-3.5" /> Já guardei
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Passo a passo técnico (recolhido) */}
+      <details className="group rounded-lg border border-border bg-muted/20 p-4">
+        <summary className="flex cursor-pointer select-none items-center gap-2 text-sm font-medium text-muted-foreground">
+          <Plug className="size-4" /> Para quem entende de tecnologia
+        </summary>
+        <div className="mt-4">
         <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
           <Plug className="size-4 text-primary" /> Conecte seu agente de IA
         </div>
@@ -248,29 +497,7 @@ export function IntegracoesView({
           <BookOpen className="size-3.5" /> Ler o manual do agente
         </a>
       </div>
-
-      {/* Chave recém-criada */}
-      {chaveNova && (
-        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
-          <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
-            <AlertTriangle className="size-4" /> Chave criada: guarde agora
-          </div>
-          <p className="mb-3 text-xs text-amber-900/80 dark:text-amber-200/80">
-            Ela aparece só desta vez. Se perder, revogue e gere outra. Quem tem esta chave opera os dados da sua conta.
-          </p>
-          <div className="flex items-center gap-2 rounded-md border border-amber-300/60 bg-white px-3 py-2 dark:bg-background">
-            <code className="min-w-0 flex-1 break-all font-mono text-xs">{chaveNova.chave}</code>
-            <Button type="button" size="sm" variant="outline" onClick={() => onCopiar(chaveNova.chave, "Chave")}>
-              <Copy className="mr-1.5 size-3.5" /> Copiar
-            </Button>
-          </div>
-          <div className="mt-3 flex justify-end">
-            <Button type="button" size="sm" variant="ghost" onClick={onFecharChaveNova}>
-              <Check className="mr-1.5 size-3.5" /> Já guardei
-            </Button>
-          </div>
-        </div>
-      )}
+      </details>
 
       {/* Chaves */}
       <div>
@@ -454,11 +681,26 @@ export function IntegracoesPanel() {
     }
   };
 
-  const onCopiar = (texto: string, rotulo: string) => {
-    navigator.clipboard
-      .writeText(texto)
-      .then(() => toast.success(`${rotulo} copiado.`))
-      .catch(() => toast.error("Não consegui copiar. Selecione o texto e copie manualmente."));
+  const onConectar = async (opcoes?: { trocar?: boolean }) => {
+    // erros já chegam em português simples; a tela mostra a mensagem no próprio bloco
+    const r = await conectarAssistente(chaves, { gerar: gerarChave, revogar: revogarChave }, opcoes);
+    setChaveNova(r.nova);
+    await carregar();
+    if (r.falhasRevogacao.length > 0) {
+      toast.message("Chave nova criada. Uma chave antiga não saiu da lista: revogue na lista \"Suas chaves\".");
+    } else {
+      toast.success("Pronto! Agora copie o texto e cole na conversa com o seu assistente.");
+    }
+  };
+
+  const onCopiar = async (texto: string, rotulo: string): Promise<boolean> => {
+    const ok = await copiarParaAreaDeTransferencia(
+      texto,
+      typeof navigator !== "undefined" ? navigator.clipboard : null,
+    );
+    if (ok) toast.success(`${rotulo} copiado.`);
+    else toast.error("Não consegui copiar. Selecione o texto e copie manualmente.");
+    return ok;
   };
 
   return (
@@ -469,6 +711,7 @@ export function IntegracoesPanel() {
       erro={erro}
       chaveNova={chaveNova}
       onGerar={onGerar}
+      onConectar={onConectar}
       onRevogar={onRevogar}
       onFecharChaveNova={() => setChaveNova(null)}
       onCopiar={onCopiar}

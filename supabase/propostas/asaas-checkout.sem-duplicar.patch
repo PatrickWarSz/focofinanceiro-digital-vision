@@ -1,0 +1,47 @@
+--- supabase/functions/asaas-checkout/index.ts
++++ supabase/functions/asaas-checkout/index.ts	2026-12-18 03:49:05.329164276 +0000
+@@ -127,7 +127,7 @@
+     // Busca cliente Asaas + qual plano esse workspace representa
+     const { data: workspace, error: wErr } = await supabase
+       .from('workspaces')
+-      .select('asaas_customer_id, plano_atual')
++      .select('asaas_customer_id, plano_atual, asaas_subscription_id, status_assinatura')
+       .eq('id', workspaceId)
+       .single()
+ 
+@@ -135,6 +135,26 @@
+       throw new Error("Empresa não encontrada ou sem ID do Asaas.")
+     }
+ 
++    // NÃO DUPLICAR: se já existe assinatura ativa, devolve a cobrança em aberto dela
++    // em vez de criar outra assinatura (clique duplo = cobrança duplicada).
++    if (workspace.asaas_subscription_id && workspace.status_assinatura !== 'canceled') {
++      const exRes = await fetchWithTimeout(
++        `https://api.asaas.com/v3/payments?subscription=${workspace.asaas_subscription_id}`,
++        { headers: { 'access_token': asaasApiKey } },
++      )
++      const ex = await exRes.json()
++      const aberta = exRes.ok
++        ? (ex.data ?? []).find((p: any) => p.status === 'PENDING' || p.status === 'OVERDUE')
++        : null
++      if (aberta?.invoiceUrl) {
++        return new Response(JSON.stringify({ invoiceUrl: aberta.invoiceUrl, reaproveitada: true }), {
++          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++          status: 200,
++        })
++      }
++      throw new Error("Você já tem uma assinatura. Se precisar de ajuda com a cobrança, fale com o suporte.")
++    }
++
+     const pricing = PRICING[workspace.plano_atual]
+     if (!pricing) {
+       throw new Error(`Produto '${workspace.plano_atual}' não tem preço configurado.`)
+@@ -175,7 +195,7 @@
+       headers: { 'access_token': asaasApiKey }
+     })
+     const payData = await payRes.json()
+-    const invoiceUrl = payData.data[0]?.invoiceUrl
++    const invoiceUrl = payData.data?.[0]?.invoiceUrl
+ 
+     console.log(`[asaas-checkout] ✓ Checkout criado com sucesso | produto: ${workspace.plano_atual}`)
+ 

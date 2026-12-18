@@ -106,7 +106,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         property: "og:description",
         content:
-          "Controle financeiro pessoal com clareza: metas, dívidas, calendário de contas e coach IA.",
+          "Controle financeiro pessoal com clareza: metas, dívidas, calendário de contas e integração com o seu assistente.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

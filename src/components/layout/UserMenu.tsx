@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
+import { sairDoFinanceiro } from "@/lib/finance/sair";
 
 type UserInfo = { email: string; name: string; initial: string };
 
@@ -50,7 +51,8 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
   if (!supabase || !user) return null;
 
   const handleLogout = async () => {
-    await supabase!.auth.signOut({ scope: "local" });
+    // Envia o que estiver pendente, encerra a sessão e apaga os dados deste aparelho.
+    if ((await sairDoFinanceiro()) === "cancelado") return;
     const hub =
       (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ??
       "https://auth.vexodev.com.br";

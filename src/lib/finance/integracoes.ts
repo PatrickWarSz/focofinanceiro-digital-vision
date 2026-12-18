@@ -131,9 +131,107 @@ export function enderecos(origin: string) {
 /** Mensagem amigável para um erro do banco ao gerar/revogar chave. */
 export function mensagemErroChave(erro: { message?: string; code?: string } | null | undefined): string {
   const m = erro?.message ?? "";
-  if (m.includes("limite_de_chaves")) return "Você já tem 10 chaves ativas. Revogue alguma antes de criar outra.";
+  if (m.includes("limite_de_chaves")) return MENSAGEM_LIMITE_CHAVES;
   if (m.includes("nome_invalido")) return "Dê um nome de até 60 caracteres para a chave.";
   if (m.includes("escopo_invalido")) return "Permissões inválidas.";
   if (m.includes("sem_workspace")) return "Sessão expirada. Entre de novo.";
   return "Não consegui concluir agora. Tenta de novo.";
+}
+
+// ---------------------------------------------------------------------------
+// Botão "Conectar meu assistente" (Pacote B)
+// ---------------------------------------------------------------------------
+
+/** Nome padrão da chave criada pelo botão. Só chaves com este nome são trocadas pelo botão. */
+export const NOME_CHAVE_ASSISTENTE = "Meu assistente";
+
+export const LIMITE_CHAVES_ATIVAS = 10;
+
+export const MENSAGEM_LIMITE_CHAVES =
+  "Você já tem 10 chaves ativas. Revogue uma chave antiga na lista \"Suas chaves\", logo abaixo, e tente de novo.";
+
+export const MENSAGEM_FALHA_CONECTAR = "Não consegui conectar agora. Tente de novo em alguns instantes.";
+
+/** Chaves ativas criadas pelo botão (mesmo nome padrão). */
+export function chavesDoAssistente(chaves: ChaveAgente[] | null | undefined): ChaveAgente[] {
+  return (chaves ?? []).filter((c) => statusChave(c) === "ativa" && c.nome === NOME_CHAVE_ASSISTENTE);
+}
+
+/**
+ * Texto que a pessoa cola na conversa com o assistente dela. Primeira pessoa, sem jargão.
+ * NUNCA recebe nem contém a chave: ela vai pelo cofre seguro do assistente.
+ */
+export function textoProntoAssistente(origin: string): string {
+  const { llms } = enderecos(origin);
+  return [
+    "Quero que você opere o meu FocoFinanceiro para mim: lançar os meus gastos e entradas, consultar quanto falta em cada categoria e me ajudar a organizar o mês.",
+    "",
+    "Antes de lançar qualquer coisa, leia o manual completo neste endereço e siga as regras dele:",
+    llms,
+    "",
+    "Para entrar no meu FocoFinanceiro você precisa da minha chave de acesso, mas ela não vai nesta conversa. Peça a chave pelo cofre seguro e guarde ela só lá. Nunca me peça para colar a chave aqui e nunca escreva a chave em nenhuma mensagem.",
+    "",
+    "Para começar, faça um teste: lance um gasto pequeno de R$ 1,00 com a observação \"teste\" e me conte o que lançou. Eu confiro no programa e, se estiver certo, você me pergunta se pode apagar o lançamento de teste.",
+  ].join("\n");
+}
+
+export interface ResultadoConectar<N> {
+  nova: N;
+  /** Chaves antigas do assistente que foram revogadas ao trocar. */
+  revogadas: string[];
+  /** Chaves antigas que não deu para revogar (a nova já funciona; a lista mostra as sobras). */
+  falhasRevogacao: string[];
+}
+
+/**
+ * Fluxo do botão: cria a chave nova com o nome padrão e permissão "Consultar e lançar".
+ * Se for uma troca, cria PRIMEIRO a nova e só então revoga as antigas do assistente,
+ * para uma falha no meio nunca deixar a pessoa sem chave nenhuma.
+ * Erros viram mensagens em português simples (nunca o erro técnico do banco).
+ */
+export async function conectarAssistente<N extends { id: string; chave: string }>(
+  chaves: ChaveAgente[] | null | undefined,
+  dep: { gerar: (nome: string, podeLancar: boolean) => Promise<N>; revogar: (id: string) => Promise<void> },
+  opcoes: { trocar?: boolean } = {},
+): Promise<ResultadoConectar<N>> {
+  const antigas = opcoes.trocar ? chavesDoAssistente(chaves) : [];
+  let nova: N;
+  try {
+    nova = await dep.gerar(NOME_CHAVE_ASSISTENTE, true);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    // gerarChave já devolve mensagem amigável; se vier algo cru, troca pela genérica.
+    const amigavel = msg === MENSAGEM_LIMITE_CHAVES || msg.includes("Sessão expirada");
+    throw new Error(amigavel ? msg : MENSAGEM_FALHA_CONECTAR);
+  }
+  const revogadas: string[] = [];
+  const falhasRevogacao: string[] = [];
+  for (const antiga of antigas) {
+    if (antiga.id === nova.id) continue;
+    try {
+      await dep.revogar(antiga.id);
+      revogadas.push(antiga.id);
+    } catch {
+      falhasRevogacao.push(antiga.id);
+    }
+  }
+  return { nova, revogadas, falhasRevogacao };
+}
+
+export interface AreaTransferencia {
+  writeText?: (texto: string) => Promise<void>;
+}
+
+/** Copia para a área de transferência. Devolve true se copiou e false se falhou (sem lançar erro). */
+export async function copiarParaAreaDeTransferencia(
+  texto: string,
+  clipboard: AreaTransferencia | null | undefined,
+): Promise<boolean> {
+  if (!clipboard || typeof clipboard.writeText !== "function") return false;
+  try {
+    await clipboard.writeText(texto);
+    return true;
+  } catch {
+    return false;
+  }
 }

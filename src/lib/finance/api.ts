@@ -1,5 +1,5 @@
 import { supabase as supabaseClient } from "@/lib/supabase";
-import { MONTHS, type MonthKey, type FinanceState, type MonthData, type CoachMemoria, type ItemDecisao } from "./types";
+import { MONTHS, type MonthKey, type FinanceState, type MonthData, type ItemDecisao } from "./types";
 import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
 
 // Mesmo padrão de guard usado no UserMenu.tsx: se as env vars faltarem, falha
@@ -490,68 +490,6 @@ export const dividaLancamentosApi = {
 
 
 // ============================================================================
-// Memória de longo prazo do Coach IA
-// ============================================================================
-
-interface CoachMemoriaRow {
-  id: string;
-  categoria: string;
-  conteudo: string;
-  peso: number | string;
-  vezes_reforcado: number | string;
-  criado_em: string;
-  atualizado_em: string;
-}
-
-function rowToMemoria(row: CoachMemoriaRow): CoachMemoria {
-  return {
-    id: row.id,
-    categoria: row.categoria as CoachMemoria["categoria"],
-    conteudo: row.conteudo,
-    peso: Number(row.peso),
-    vezesReforcado: Number(row.vezes_reforcado),
-    criadoEm: row.criado_em,
-    atualizadoEm: row.atualizado_em,
-  };
-}
-
-export const coachMemoriaApi = {
-  /** As memórias mais relevantes primeiro — é isso que entra no prompt da IA. */
-  listar: async (limite = 40): Promise<CoachMemoria[]> => {
-    const { data, error } = await supabase
-      .from("finan_coach_memoria")
-      .select("*")
-      .eq("ativo", true)
-      .order("peso", { ascending: false })
-      .order("atualizado_em", { ascending: false })
-      .limit(limite);
-    if (error) {
-      console.error("[finance/api] coachMemoriaApi.listar", error);
-      return [];
-    }
-    return (data ?? []).map(rowToMemoria);
-  },
-  inserir: (m: { categoria: string; conteudo: string; peso?: number }) =>
-    supabase.from("finan_coach_memoria").insert({
-      categoria: m.categoria,
-      conteudo: m.conteudo,
-      peso: m.peso ?? 3,
-    }),
-  /** Mesmo fato apareceu de novo: em vez de duplicar, reforça a confiança dele. */
-  reforcar: (id: string, pesoAtual: number, vezesReforcado: number) =>
-    supabase
-      .from("finan_coach_memoria")
-      .update({
-        peso: Math.min(5, pesoAtual + 1),
-        vezes_reforcado: vezesReforcado + 1,
-        atualizado_em: new Date().toISOString(),
-      })
-      .eq("id", id),
-  remover: (id: string) =>
-    supabase.from("finan_coach_memoria").update({ ativo: false }).eq("id", id),
-};
-
-// ============================================================================
 // Painel de Decisão (Fase 5) — itens que competem pelo dinheiro do mês
 // ============================================================================
 interface ItemDecisaoRow {
@@ -619,7 +557,9 @@ export async function resetAllCloud(): Promise<void> {
     "finan_transacoes", "finan_estimativas", "finan_faturas_cartao",
     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
-    "finan_cartoes", "finan_categorias", "finan_coach_memoria", "finan_itens_decisao",
+    "finan_cartoes", "finan_categorias", "finan_itens_decisao",
+    // Tabela da antiga IA interna: sem uso no app, mas ainda pode ter dados do usuário.
+    "finan_coach_memoria",
   ];
   for (const t of tables) {
     // RLS já restringe ao workspace do usuário logado.
