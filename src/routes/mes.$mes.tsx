@@ -42,7 +42,6 @@ import {
   Target,
   Snowflake,
   ExternalLink,
-  Mic,
   Copy,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -1076,7 +1075,6 @@ function MonthPage() {
   }
 
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [planOpen, setPlanOpen] = useState(true);
   const [copyingPlan, setCopyingPlan] = useState(false);
@@ -1161,15 +1159,6 @@ function MonthPage() {
                 Voltar pro mês atual
               </Button>
             )}
-            <Button
-
-              onClick={() => setVoiceOpen(true)}
-              variant="outline"
-              className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
-              title="Lançar por voz ou texto natural"
-            >
-              <Mic className="size-4" /> Falar / Digitar
-            </Button>
             <Button onClick={() => { setEditing(null); setSheetOpen(true); }} className="ml-1 gap-1.5">
               <Plus className="size-4" /> Novo lançamento
             </Button>
