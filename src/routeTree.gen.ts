@@ -13,6 +13,8 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AgentesRouteImport } from './routes/agentes'
 import { Route as AnoRouteImport } from './routes/ano'
 import { Route as CalendarioRouteImport } from './routes/calendario'
+import { Route as CartoesRouteImport } from './routes/cartoes'
+import { Route as CategoriasRouteImport } from './routes/categorias'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as DividasRouteImport } from './routes/dividas'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
@@ -53,6 +55,16 @@ const AnoRoute = AnoRouteImport.update({
 const CalendarioRoute = CalendarioRouteImport.update({
   id: '/calendario',
   path: '/calendario',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CartoesRoute = CartoesRouteImport.update({
+  id: '/cartoes',
+  path: '/cartoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CategoriasRoute = CategoriasRouteImport.update({
+  id: '/categorias',
+  path: '/categorias',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -170,6 +182,8 @@ export interface FileRoutesByFullPath {
   '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
+  '/cartoes': typeof CartoesRoute
+  '/categorias': typeof CategoriasRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
   '/llms.txt': typeof LlmsDottxtRoute
@@ -197,6 +211,8 @@ export interface FileRoutesByTo {
   '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
+  '/cartoes': typeof CartoesRoute
+  '/categorias': typeof CategoriasRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
   '/llms.txt': typeof LlmsDottxtRoute
@@ -225,6 +241,8 @@ export interface FileRoutesById {
   '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
   '/calendario': typeof CalendarioRoute
+  '/cartoes': typeof CartoesRoute
+  '/categorias': typeof CategoriasRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/dividas': typeof DividasRoute
   '/llms.txt': typeof LlmsDottxtRoute
@@ -254,6 +272,8 @@ export interface FileRouteTypes {
     | '/agentes'
     | '/ano'
     | '/calendario'
+    | '/cartoes'
+    | '/categorias'
     | '/configuracoes'
     | '/dividas'
     | '/llms.txt'
@@ -281,6 +301,8 @@ export interface FileRouteTypes {
     | '/agentes'
     | '/ano'
     | '/calendario'
+    | '/cartoes'
+    | '/categorias'
     | '/configuracoes'
     | '/dividas'
     | '/llms.txt'
@@ -308,6 +330,8 @@ export interface FileRouteTypes {
     | '/agentes'
     | '/ano'
     | '/calendario'
+    | '/cartoes'
+    | '/categorias'
     | '/configuracoes'
     | '/dividas'
     | '/llms.txt'
@@ -336,6 +360,8 @@ export interface RootRouteChildren {
   AgentesRoute: typeof AgentesRoute
   AnoRoute: typeof AnoRoute
   CalendarioRoute: typeof CalendarioRoute
+  CartoesRoute: typeof CartoesRoute
+  CategoriasRoute: typeof CategoriasRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   DividasRoute: typeof DividasRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
@@ -381,6 +407,20 @@ declare module '@tanstack/react-router' {
       path: '/calendario'
       fullPath: '/calendario'
       preLoaderRoute: typeof CalendarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cartoes': {
+      id: '/cartoes'
+      path: '/cartoes'
+      fullPath: '/cartoes'
+      preLoaderRoute: typeof CartoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/categorias': {
+      id: '/categorias'
+      path: '/categorias'
+      fullPath: '/categorias'
+      preLoaderRoute: typeof CategoriasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -588,6 +628,8 @@ const rootRouteChildren: RootRouteChildren = {
   AgentesRoute: AgentesRoute,
   AnoRoute: AnoRoute,
   CalendarioRoute: CalendarioRoute,
+  CartoesRoute: CartoesRoute,
+  CategoriasRoute: CategoriasRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   DividasRoute: DividasRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
