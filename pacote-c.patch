@@ -1,0 +1,4531 @@
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..25dc636
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,20 @@
++# FocoFinanceiro — modelo de variáveis de ambiente.
++# Copie para .env (que NÃO vai para o Git) e preencha com os valores reais.
++# Em produção, configure as mesmas variáveis no painel do host, ANTES de publicar.
++#
++# Variáveis VITE_* são PÚBLICAS: vão dentro do código que o navegador baixa.
++# Nunca coloque senha, token ou chave secreta em uma variável VITE_*.
++
++# Endereço do projeto Supabase (Settings > API > Project URL)
++VITE_SUPABASE_URL=https://SEU-PROJETO.supabase.co
++
++# Chave "anon" PÚBLICA do Supabase (Settings > API > anon public).
++# Não é segredo, mas só é segura porque as tabelas têm RLS ativo.
++# NUNCA use a chave service_role aqui.
++VITE_SUPABASE_ANON_KEY=cole-aqui-a-chave-anon-publica
++
++# Endereço do login central (Auth Hub). Opcional: o padrão é este.
++VITE_AUTH_HUB_URL=https://auth.vexodev.com.br
++
++# Não existe mais chave de IA (Gemini) neste projeto. A inteligência fica no
++# assistente de cada usuário, que se conecta pela aba Integrações.
+diff --git a/.gitignore b/.gitignore
+index d24df8a..07769d8 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -30,3 +30,11 @@ dist-ssr
+ *.njsproj
+ *.sln
+ *.sw?
++
++# Segredos e configuração local: NUNCA versionar.
++# Use .env.example como modelo e configure os valores reais no painel do host.
++.env
++.env.*
++!.env.example
++*.pem
++*.key
+diff --git a/db/20261218_asaas_webhook_eventos.sql b/db/20261218_asaas_webhook_eventos.sql
+new file mode 100644
+index 0000000..3e89ba9
+--- /dev/null
++++ b/db/20261218_asaas_webhook_eventos.sql
+@@ -0,0 +1,22 @@
++-- Pacote C — idempotência do webhook do Asaas (PROPOSTA: só use junto com
++-- supabase/propostas/asaas-webhook/). Idempotente: pode rodar mais de uma vez.
++--
++-- ATENÇÃO antes de rodar: este banco (projeto "Vexo Project") é compartilhado com outros
++-- produtos da Vexo. Esta migração só CRIA uma tabela nova e não altera nenhuma existente.
++-- Confira antes: select to_regclass('public.asaas_webhook_eventos');  -- deve dar NULL na 1ª vez.
++
++create table if not exists public.asaas_webhook_eventos (
++  chave       text primary key,
++  evento      text not null,
++  recebido_em timestamptz not null default now()
++);
++
++create index if not exists asaas_webhook_eventos_recebido_em_idx
++  on public.asaas_webhook_eventos (recebido_em);
++
++-- Só a service_role (a Edge Function) acessa: RLS ligada, sem nenhuma policy, e sem grants.
++alter table public.asaas_webhook_eventos enable row level security;
++revoke all on table public.asaas_webhook_eventos from anon, authenticated;
++
++comment on table public.asaas_webhook_eventos is
++  'Eventos do webhook do Asaas já processados (idempotência). Limpeza sugerida: apagar com mais de 90 dias.';
+diff --git a/src/components/auth/AuthGuard.tsx b/src/components/auth/AuthGuard.tsx
+index fc75283..e5c955e 100644
+--- a/src/components/auth/AuthGuard.tsx
++++ b/src/components/auth/AuthGuard.tsx
+@@ -2,12 +2,22 @@ import { useEffect, useState, type ReactNode } from "react";
+ import { Loader2, Sparkles, AlertTriangle } from "lucide-react";
+ import { completeFinanceAuthHandoff, prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
+ import { getMyWorkspaceInfo, createFinanceiroCheckout } from "@/lib/finance/api";
++import { sairDoFinanceiro } from "@/lib/finance/sair";
++import { CHAVE_ACESSO_LIBERADO, limparDadosLocaisDoNavegador } from "@/lib/local-data";
+ import { Button } from "@/components/ui/button";
+ 
+ const AUTH_HUB_URL =
+   (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ?? "https://auth.vexodev.com.br";
+ 
+-function redirectToLogin() {
++async function redirectToLogin() {
++  // Sessão caiu ou saída concluída: nada de dado financeiro fica para a próxima pessoa
++  // deste aparelho. A fila de envio é mantida aqui para não perder lançamento offline
++  // (no "Sair" normal a fila já foi tratada antes, em sairDoFinanceiro).
++  try {
++    await limparDadosLocaisDoNavegador({ manterFilaPendente: true });
++  } catch {
++    /* limpeza é melhor esforço: o redirecionamento não pode travar */
++  }
+   prepareFinanceAuthRedirect();
+   window.location.href = `${AUTH_HUB_URL}?app=financeiro&redirect=${encodeURIComponent(
+     window.location.origin,
+@@ -22,7 +32,7 @@ type GuardState = "checking" | "no-module" | "expired" | "ok" | "error";
+ 
+ // Último acesso validado neste aparelho. Sem internet não dá pra consultar a
+ // assinatura — e travar o app justamente offline seria o pior dos mundos.
+-const ACCESS_CACHE_KEY = "focofinanceiro:acesso-liberado:v1";
++const ACCESS_CACHE_KEY = CHAVE_ACESSO_LIBERADO;
+ 
+ function marcarAcessoLiberado() {
+   try {
+@@ -70,8 +80,8 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
+   };
+ 
+   const handleLogout = async () => {
+-    await signOutFinanceiroOnly();
+-    redirectToLogin();
++    if ((await sairDoFinanceiro()) === "cancelado") return;
++    void redirectToLogin();
+   };
+ 
+   return (
+@@ -115,8 +125,8 @@ function PaywallScreen({ workspaceId }: { workspaceId: string }) {
+  */
+ function TrialInviteScreen() {
+   const handleLogout = async () => {
+-    await signOutFinanceiroOnly();
+-    redirectToLogin();
++    if ((await sairDoFinanceiro()) === "cancelado") return;
++    void redirectToLogin();
+   };
+ 
+   const handleRetry = () => window.location.reload();
+diff --git a/src/components/finance/VoiceCapture.tsx b/src/components/finance/VoiceCapture.tsx
+deleted file mode 100644
+index f0d6837..0000000
+--- a/src/components/finance/VoiceCapture.tsx
++++ /dev/null
+@@ -1,386 +0,0 @@
+-import { useEffect, useRef, useState } from "react";
+-import { useServerFn } from "@tanstack/react-start";
+-import { Mic, MicOff, Sparkles, Loader2, Send, X } from "lucide-react";
+-import { toast } from "sonner";
+-import {
+-  Dialog,
+-  DialogContent,
+-  DialogHeader,
+-  DialogTitle,
+-  DialogDescription,
+-  DialogFooter,
+-} from "@/components/ui/dialog";
+-import { Textarea } from "@/components/ui/textarea";
+-import { Input } from "@/components/ui/input";
+-import { Label } from "@/components/ui/label";
+-import { Button } from "@/components/ui/button";
+-import {
+-  Select,
+-  SelectContent,
+-  SelectItem,
+-  SelectTrigger,
+-  SelectValue,
+-} from "@/components/ui/select";
+-import { parseTransactionText, type ParsedTransaction } from "@/lib/ai-parse.functions";
+-import { useFinance } from "@/lib/finance/store";
+-import type { MonthKey } from "@/lib/finance/types";
+-import { formatBRL } from "@/lib/finance/format";
+-import { cn } from "@/lib/utils";
+-import { dateForPeriod } from "@/lib/finance/year";
+-import { periodoKey } from "@/lib/finance/monthMap";
+-
+-interface Props {
+-  open: boolean;
+-  onOpenChange: (open: boolean) => void;
+-  mes: MonthKey;
+-}
+-
+-type SR = typeof window extends { SpeechRecognition: infer T } ? T : unknown;
+-
+-function getSpeechRecognition(): (new () => any) | null {
+-  if (typeof window === "undefined") return null;
+-  const w = window as unknown as {
+-    SpeechRecognition?: new () => any;
+-    webkitSpeechRecognition?: new () => any;
+-  };
+-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+-}
+-
+-export function VoiceCapture({ open, onOpenChange, mes }: Props) {
+-  const { state, addTransaction } = useFinance();
+-  const parseFn = useServerFn(parseTransactionText);
+-  const [texto, setTexto] = useState("");
+-  const [gravando, setGravando] = useState(false);
+-  const [parsing, setParsing] = useState(false);
+-  const [parsed, setParsed] = useState<ParsedTransaction | null>(null);
+-  const recognitionRef = useRef<any>(null);
+-
+-  useEffect(() => {
+-    if (!open) {
+-      setTexto("");
+-      setParsed(null);
+-      setParsing(false);
+-      setGravando(false);
+-      if (recognitionRef.current) {
+-        try {
+-          recognitionRef.current.stop();
+-        } catch { /* noop */ }
+-        recognitionRef.current = null;
+-      }
+-    }
+-  }, [open]);
+-
+-  const SR = getSpeechRecognition();
+-  const speechSupported = !!SR;
+-
+-  function toggleMic() {
+-    if (!SR) {
+-      toast.error("Este navegador não suporta ditado por voz. Use texto.");
+-      return;
+-    }
+-    if (gravando) {
+-      recognitionRef.current?.stop();
+-      return;
+-    }
+-    const rec = new SR();
+-    rec.lang = "pt-BR";
+-    rec.continuous = false;
+-    rec.interimResults = true;
+-    rec.onresult = (e: any) => {
+-      let final = "";
+-      let interim = "";
+-      for (let i = e.resultIndex; i < e.results.length; i++) {
+-        const t = e.results[i][0].transcript;
+-        if (e.results[i].isFinal) final += t;
+-        else interim += t;
+-      }
+-      if (final) setTexto((prev) => (prev ? prev + " " : "") + final.trim());
+-      else if (interim) {
+-        // mostra em tempo real substituindo se ainda não houver final
+-        setTexto((prev) => {
+-          const base = prev.trim();
+-          return base + (base ? " " : "") + interim.trim();
+-        });
+-      }
+-    };
+-    rec.onend = () => setGravando(false);
+-    rec.onerror = (e: any) => {
+-      console.error("[voice]", e);
+-      setGravando(false);
+-      if (e?.error === "not-allowed") toast.error("Permita o acesso ao microfone.");
+-      else if (e?.error !== "aborted") toast.error("Não deu pra gravar. Tente digitar.");
+-    };
+-    recognitionRef.current = rec;
+-    setGravando(true);
+-    try {
+-      rec.start();
+-    } catch (err) {
+-      console.error(err);
+-      setGravando(false);
+-    }
+-  }
+-
+-  async function analisar() {
+-    if (!texto.trim()) return toast.error("Digite ou grave algo primeiro.");
+-    setParsing(true);
+-    try {
+-      const hoje = dateForPeriod(state.ano, mes);
+-      const res = await parseFn({
+-        data: {
+-          texto,
+-          categorias: state.categorias.map((c) => ({ id: c.id, nome: c.nome, grupo: c.grupo })),
+-          cartoes: state.cartoes.map((c) => ({ id: c.id, nome: c.nome })),
+-          hojeIso: hoje,
+-        },
+-      });
+-      setParsed(res);
+-    } catch (e) {
+-      toast.error(e instanceof Error ? e.message : "Erro ao analisar.");
+-    } finally {
+-      setParsing(false);
+-    }
+-  }
+-
+-  function confirmar() {
+-    if (!parsed) return;
+-    if (!parsed.categoriaId) return toast.error("Escolha uma categoria antes de salvar.");
+-    if (!parsed.valor || parsed.valor <= 0) return toast.error("Valor inválido.");
+-
+-    const cat = state.categorias.find((c) => c.id === parsed.categoriaId);
+-    const hoje = dateForPeriod(state.ano, mes);
+-    if ((parsed.data || hoje).slice(0, 7) !== periodoKey(state.ano, mes)) {
+-      return toast.error("Ajuste a data para o mês e ano abertos antes de salvar.");
+-    }
+-
+-    // Auto-vincula meta (menor progresso) se categoria for contribuição
+-    let goalId: string | undefined;
+-    if (cat?.grupo === "contribuicao") {
+-      const meta = state.metas
+-        .filter((m) => m.guardado < m.alvo)
+-        .sort((a, b) => a.guardado / (a.alvo || 1) - b.guardado / (b.alvo || 1))[0];
+-      goalId = meta?.id;
+-    }
+-
+-    // Auto-vincula menor dívida se categoria for pagamento
+-    let snowballDebtId: string | undefined;
+-    if (cat?.grupo === "pagamento") {
+-      const div = state.snowball
+-        .filter((d) => d.valorAtual > 0)
+-        .sort((a, b) => a.valorAtual - b.valorAtual)[0];
+-      snowballDebtId = div?.id;
+-    }
+-
+-    addTransaction(mes, {
+-      data: parsed.data || hoje,
+-      tipo: parsed.tipo,
+-      categoriaId: parsed.categoriaId,
+-      descricao: parsed.descricao || texto.slice(0, 80),
+-      valor: parsed.valor,
+-      formaPagamento: parsed.formaPagamento || "Pix",
+-      cardId: parsed.cartaoId || undefined,
+-      goalId,
+-      snowballDebtId,
+-    });
+-
+-    toast.success(
+-      goalId
+-        ? "Aporte lançado e somado à meta 🎯"
+-        : snowballDebtId
+-          ? "Pagamento registrado na dívida ❄️"
+-          : "Movimentação lançada ✨",
+-    );
+-    onOpenChange(false);
+-  }
+-
+-  const catsFiltered = state.categorias.filter((c) =>
+-    parsed?.tipo === "entrada"
+-      ? c.grupo === "entrada"
+-      : c.grupo !== "entrada",
+-  );
+-
+-  return (
+-    <Dialog open={open} onOpenChange={onOpenChange}>
+-      <DialogContent className="max-w-lg">
+-        <DialogHeader>
+-          <DialogTitle className="flex items-center gap-2">
+-            <Sparkles className="size-4 text-primary" />
+-            Lançar por voz ou texto
+-          </DialogTitle>
+-          <DialogDescription>
+-            Diga ou digite naturalmente. Ex.: <em>"gastei 45 no ifood no crédito"</em>.
+-          </DialogDescription>
+-        </DialogHeader>
+-
+-        {!parsed ? (
+-          <div className="space-y-3">
+-            <div className="relative">
+-              <Textarea
+-                value={texto}
+-                onChange={(e) => setTexto(e.target.value)}
+-                placeholder="Ex.: recebi 3200 de salário hoje  ·  gastei 89,90 no mercado no débito  ·  paguei 450 do cartão nubank"
+-                rows={4}
+-                className="pr-14"
+-                autoFocus
+-              />
+-              <button
+-                type="button"
+-                onClick={toggleMic}
+-                disabled={!speechSupported}
+-                className={cn(
+-                  "absolute right-2 top-2 grid size-10 place-items-center rounded-md border transition-colors",
+-                  gravando
+-                    ? "border-destructive/40 bg-destructive/10 text-destructive animate-pulse"
+-                    : speechSupported
+-                      ? "border-border bg-surface text-primary hover:bg-primary/10"
+-                      : "border-border bg-surface text-muted-foreground/40 cursor-not-allowed",
+-                )}
+-                title={
+-                  speechSupported
+-                    ? gravando ? "Parar gravação" : "Gravar áudio"
+-                    : "Voz indisponível neste navegador"
+-                }
+-              >
+-                {gravando ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+-              </button>
+-            </div>
+-            {!speechSupported && (
+-              <p className="text-[11px] text-muted-foreground">
+-                💡 Ditado por voz precisa de Chrome ou Safari. Digitação funciona em todos.
+-              </p>
+-            )}
+-            <div className="flex justify-end gap-2">
+-              <Button variant="outline" onClick={() => onOpenChange(false)}>
+-                Cancelar
+-              </Button>
+-              <Button onClick={analisar} disabled={parsing || !texto.trim()} className="gap-1.5">
+-                {parsing ? (
+-                  <>
+-                    <Loader2 className="size-4 animate-spin" /> Analisando…
+-                  </>
+-                ) : (
+-                  <>
+-                    <Send className="size-4" /> Analisar com IA
+-                  </>
+-                )}
+-              </Button>
+-            </div>
+-          </div>
+-        ) : (
+-          <div className="space-y-4">
+-            <div className="rounded-md border border-primary/30 bg-primary/[0.04] p-3 text-xs text-muted-foreground">
+-              A IA entendeu isto — revise antes de salvar:
+-            </div>
+-
+-            <div className="grid grid-cols-2 gap-3">
+-              <div>
+-                <Label className="mb-1 block text-xs">Tipo</Label>
+-                <Select
+-                  value={parsed.tipo}
+-                  onValueChange={(v) => setParsed({ ...parsed, tipo: v as "saida" | "entrada", categoriaId: null })}
+-                >
+-                  <SelectTrigger><SelectValue /></SelectTrigger>
+-                  <SelectContent>
+-                    <SelectItem value="saida">Saída</SelectItem>
+-                    <SelectItem value="entrada">Entrada</SelectItem>
+-                  </SelectContent>
+-                </Select>
+-              </div>
+-              <div>
+-                <Label className="mb-1 block text-xs">Valor</Label>
+-                <Input
+-                  type="number"
+-                  step="0.01"
+-                  value={parsed.valor}
+-                  onChange={(e) => setParsed({ ...parsed, valor: parseFloat(e.target.value) || 0 })}
+-                  className="num text-right"
+-                />
+-              </div>
+-            </div>
+-
+-            <div>
+-              <Label className="mb-1 block text-xs">Categoria</Label>
+-              <Select
+-                value={parsed.categoriaId ?? ""}
+-                onValueChange={(v) => setParsed({ ...parsed, categoriaId: v })}
+-              >
+-                <SelectTrigger>
+-                  <SelectValue placeholder="Escolha…" />
+-                </SelectTrigger>
+-                <SelectContent>
+-                  {catsFiltered.map((c) => (
+-                    <SelectItem key={c.id} value={c.id}>
+-                      {c.nome}
+-                    </SelectItem>
+-                  ))}
+-                </SelectContent>
+-              </Select>
+-            </div>
+-
+-            <div>
+-              <Label className="mb-1 block text-xs">Descrição</Label>
+-              <Input
+-                value={parsed.descricao}
+-                onChange={(e) => setParsed({ ...parsed, descricao: e.target.value })}
+-              />
+-            </div>
+-
+-            <div className="grid grid-cols-2 gap-3">
+-              <div>
+-                <Label className="mb-1 block text-xs">Forma</Label>
+-                <Select
+-                  value={parsed.cartaoId ? `card:${parsed.cartaoId}` : `pg:${parsed.formaPagamento || "Pix"}`}
+-                  onValueChange={(v) => {
+-                    if (v.startsWith("card:")) {
+-                      setParsed({ ...parsed, cartaoId: v.slice(5), formaPagamento: null });
+-                    } else {
+-                      setParsed({ ...parsed, cartaoId: null, formaPagamento: v.slice(3) });
+-                    }
+-                  }}
+-                >
+-                  <SelectTrigger><SelectValue /></SelectTrigger>
+-                  <SelectContent>
+-                    {["Pix", "Dinheiro", "Débito", "Crédito", "Boleto"].map((p) => (
+-                      <SelectItem key={p} value={`pg:${p}`}>{p}</SelectItem>
+-                    ))}
+-                    {state.cartoes.map((c) => (
+-                      <SelectItem key={c.id} value={`card:${c.id}`}>Cartão · {c.nome}</SelectItem>
+-                    ))}
+-                  </SelectContent>
+-                </Select>
+-              </div>
+-              <div>
+-                <Label className="mb-1 block text-xs">Data</Label>
+-                <Input
+-                  type="date"
+-                  value={parsed.data || new Date().toISOString().slice(0, 10)}
+-                  onChange={(e) => setParsed({ ...parsed, data: e.target.value })}
+-                />
+-              </div>
+-            </div>
+-
+-            <div className="rounded-md bg-surface p-3 text-xs">
+-              <div className="flex justify-between text-muted-foreground">
+-                <span>Você disse</span>
+-                <span className="text-[10px]">confiança {Math.round(parsed.confianca * 100)}%</span>
+-              </div>
+-              <p className="mt-1 italic text-foreground">"{texto}"</p>
+-              <div className="mt-2 font-medium text-foreground">
+-                → {parsed.tipo === "saida" ? "Saída" : "Entrada"} de {formatBRL(parsed.valor)}
+-              </div>
+-              {parsed.observacao && (
+-                <p className="mt-1 text-[11px] text-warning">⚠️ {parsed.observacao}</p>
+-              )}
+-            </div>
+-
+-            <DialogFooter className="gap-2 sm:flex-row">
+-              <Button variant="outline" onClick={() => setParsed(null)} className="gap-1.5">
+-                <X className="size-4" /> Refazer
+-              </Button>
+-              <Button onClick={confirmar} className="flex-1">Confirmar e lançar</Button>
+-            </DialogFooter>
+-          </div>
+-        )}
+-      </DialogContent>
+-    </Dialog>
+-  );
+-}
+diff --git a/src/components/layout/AppShell.tsx b/src/components/layout/AppShell.tsx
+index b69d03a..4c27132 100644
+--- a/src/components/layout/AppShell.tsx
++++ b/src/components/layout/AppShell.tsx
+@@ -7,7 +7,6 @@ import {
+   Moon,
+   Sun,
+   Snowflake,
+-  Sparkles,
+   Home,
+   BarChart3,
+   LayoutGrid,
+@@ -95,7 +94,6 @@ function MobileBottomNav() {
+   const items = [
+     { to: "/mes/$mes", params: { mes: mesAtual }, icon: Home, label: "Mês", match: "/mes" },
+     { to: "/metas", icon: Target, label: "Metas" },
+-    { to: "/coach", icon: Sparkles, label: "IA" },
+     { to: "/ano", icon: BarChart3, label: "Ano" },
+     { to: "/mais", icon: LayoutGrid, label: "Mais" },
+   ] as const;
+@@ -108,7 +106,6 @@ function MobileBottomNav() {
+         const match = "match" in it ? it.match : it.to;
+         const active = pathname === match || pathname.startsWith(match + "/");
+         const Icon = it.icon;
+-        const isCoach = it.to === "/coach";
+         const linkProps = "params" in it
+           ? { to: it.to, params: it.params }
+           : { to: it.to };
+@@ -121,7 +118,7 @@ function MobileBottomNav() {
+               active ? "text-primary" : "text-muted-foreground hover:text-foreground",
+             )}
+           >
+-            <Icon className={cn("size-5", isCoach && !active && "text-primary")} />
++            <Icon className="size-5" />
+             <span>{it.label}</span>
+           </Link>
+         );
+@@ -168,19 +165,6 @@ export function AppShell({ children }: { children: ReactNode }) {
+               <Home className="size-4 shrink-0" />
+               <span className="truncate">Início <span className="ml-1 text-[10px] text-muted-foreground">(mês atual)</span></span>
+             </Link>
+-            <Link
+-              to="/coach"
+-              className={cn(
+-                "group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-all",
+-                "bg-gradient-to-r from-primary/10 via-primary/5 to-transparent text-foreground hover:from-primary/15 hover:via-primary/8",
+-              )}
+-            >
+-              <Sparkles className="size-4 shrink-0 text-primary" />
+-              <span className="font-medium">Consultor IA</span>
+-              <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-primary">
+-                novo
+-              </span>
+-            </Link>
+ 
+             <NavLink to="/cartoes" icon={CreditCard}>Cartões e faturas</NavLink>
+             <NavLink to="/categorias" icon={Tags}>Categorias</NavLink>
+diff --git a/src/components/layout/UserMenu.tsx b/src/components/layout/UserMenu.tsx
+index 0da0e0b..de71f5f 100644
+--- a/src/components/layout/UserMenu.tsx
++++ b/src/components/layout/UserMenu.tsx
+@@ -9,6 +9,7 @@ import {
+   DropdownMenuTrigger,
+ } from "@/components/ui/dropdown-menu";
+ import { prepareFinanceAuthRedirect, supabase } from "@/lib/supabase";
++import { sairDoFinanceiro } from "@/lib/finance/sair";
+ 
+ type UserInfo = { email: string; name: string; initial: string };
+ 
+@@ -50,7 +51,8 @@ export function UserMenu({ compact = false }: { compact?: boolean }) {
+   if (!supabase || !user) return null;
+ 
+   const handleLogout = async () => {
+-    await supabase!.auth.signOut({ scope: "local" });
++    // Envia o que estiver pendente, encerra a sessão e apaga os dados deste aparelho.
++    if ((await sairDoFinanceiro()) === "cancelado") return;
+     const hub =
+       (import.meta.env.VITE_AUTH_HUB_URL as string | undefined) ??
+       "https://auth.vexodev.com.br";
+diff --git a/src/lib/ai-gateway.server.ts b/src/lib/ai-gateway.server.ts
+deleted file mode 100644
+index bc62d64..0000000
+--- a/src/lib/ai-gateway.server.ts
++++ /dev/null
+@@ -1,103 +0,0 @@
+-// Server-only helper para a API nativa do Gemini (generateContent).
+-// Do NOT import from client code — só de `.functions.ts` handlers ou outros `.server.ts`.
+-//
+-// Por que a API nativa e não a camada de compatibilidade OpenAI:
+-// a Google lança/aposenta modelos e políticas de tier grátis com muita
+-// frequência (3 modelos novos só em 21/jul/2026). A rota nativa
+-// (`x-goog-api-key` + `contents`/`parts`) é a base sobre a qual tudo
+-// mais é construído — é o que tem menor chance de ficar defasado.
+-
+-export interface ChatMessage {
+-  role: "system" | "user" | "assistant";
+-  content: string;
+-}
+-
+-function endpointFor(model: string) {
+-  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+-}
+-
+-// Configurável por variável de ambiente (GEMINI_MODEL) — se a Google trocar
+-// de novo qual modelo tem tier grátis, ajusta isso no .env/Vercel e redeploya,
+-// sem precisar mexer neste arquivo. Veja em aistudio.google.com/apikey qual
+-// modelo aparece marcado como gratuito pra sua chave.
+-// Fallback: gemini-3.5-flash-lite (confirmado com tier gratuito em jul/2026).
+-const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+-
+-interface ChatOpts {
+-  apiKey?: string; // ignorado — sempre lemos GEMINI_API_KEY
+-  model?: string;
+-  messages: ChatMessage[];
+-  temperature?: number;
+-  jsonMode?: boolean;
+-}
+-
+-/**
+- * Chama a API nativa do Gemini (generateContent). Retorna o texto da resposta.
+- * Se `jsonMode`, pede responseMimeType application/json.
+- */
+-export async function lovableAiChat(opts: ChatOpts): Promise<string> {
+-  const key = process.env.GEMINI_API_KEY;
+-  if (!key) {
+-    throw new Error(
+-      "GEMINI_API_KEY não configurada. Gere uma chave grátis em https://aistudio.google.com/apikey e adicione nas variáveis de ambiente do projeto (Vercel + .env local).",
+-    );
+-  }
+-
+-  let model = opts.model ?? DEFAULT_MODEL;
+-  // Normaliza nomes vindos de gateways multi-provider (ex: "google/gemini-2.5-flash")
+-  // pro formato que a API nativa do Gemini espera (sem prefixo de provedor).
+-  if (model.includes("/")) model = model.split("/").pop()!;
+-  // Modelos antigos (2.x) perderam o tier gratuito em abril/2026 — redireciona
+-  // pro modelo padrão configurado acima.
+-  if (model.includes("gemini-2") || model.includes("-pro")) model = DEFAULT_MODEL;
+-
+-  // A API nativa separa mensagens de sistema (`systemInstruction`) do
+-  // histórico de conversa (`contents`), e usa role "model" em vez de "assistant".
+-  const systemParts = opts.messages.filter((m) => m.role === "system").map((m) => m.content);
+-  const contents = opts.messages
+-    .filter((m) => m.role !== "system")
+-    .map((m) => ({
+-      role: m.role === "assistant" ? "model" : "user",
+-      parts: [{ text: m.content }],
+-    }));
+-
+-  const generationConfig: Record<string, unknown> = {
+-    temperature: opts.temperature ?? 0.5,
+-  };
+-  if (opts.jsonMode) generationConfig.responseMimeType = "application/json";
+-
+-  const body: Record<string, unknown> = { contents, generationConfig };
+-  if (systemParts.length > 0) {
+-    body.systemInstruction = { parts: [{ text: systemParts.join("\n\n") }] };
+-  }
+-
+-  const res = await fetch(endpointFor(model), {
+-    method: "POST",
+-    headers: {
+-      "x-goog-api-key": key,
+-      "Content-Type": "application/json",
+-    },
+-    body: JSON.stringify(body),
+-  });
+-
+-  if (!res.ok) {
+-    // Repassa o texto cru do erro da Google — evita eu ficar adivinhando
+-    // a causa; a mensagem real da Google já diz o que é (modelo, cota, chave etc).
+-    const text = await res.text().catch(() => "");
+-    if (res.status === 429) {
+-      throw new Error("Muitas requisições à IA agora — tente daqui alguns segundos.");
+-    }
+-    if (res.status === 401 || res.status === 403) {
+-      throw new Error(`Chave GEMINI_API_KEY inválida, restrita ou sem permissão. Detalhe da Google: ${text.slice(0, 300)}`);
+-    }
+-    if (res.status === 404) {
+-      throw new Error(`Modelo "${model}" não encontrado/disponível pra essa chave. Confirme o nome em aistudio.google.com/apikey e ajuste GEMINI_MODEL. Detalhe: ${text.slice(0, 200)}`);
+-    }
+-    throw new Error(`Falha na IA (${res.status}) com modelo "${model}": ${text.slice(0, 400)}`);
+-  }
+-
+-  const data = (await res.json()) as {
+-    candidates?: { content?: { parts?: { text?: string }[] } }[];
+-  };
+-  return (data.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
+-}
+diff --git a/src/lib/ai-parse.functions.ts b/src/lib/ai-parse.functions.ts
+deleted file mode 100644
+index 65e4d8d..0000000
+--- a/src/lib/ai-parse.functions.ts
++++ /dev/null
+@@ -1,100 +0,0 @@
+-import { createServerFn } from "@tanstack/react-start";
+-import { z } from "zod";
+-import { lovableAiChat } from "./ai-gateway.server";
+-
+-const CategoriaSchema = z.object({
+-  id: z.string(),
+-  nome: z.string().max(80),
+-  grupo: z.string().max(40),
+-});
+-
+-const CartaoSchema = z.object({
+-  id: z.string(),
+-  nome: z.string().max(80),
+-});
+-
+-const InputSchema = z.object({
+-  texto: z.string().min(2).max(500),
+-  categorias: z.array(CategoriaSchema).max(200),
+-  cartoes: z.array(CartaoSchema).max(30),
+-  hojeIso: z.string().max(20),
+-});
+-
+-const ParsedSchema = z.object({
+-  tipo: z.enum(["saida", "entrada"]),
+-  valor: z.number().nonnegative(),
+-  descricao: z.string().max(120).default(""),
+-  categoriaId: z.string().nullable().default(null),
+-  formaPagamento: z.string().max(30).nullable().default(null),
+-  cartaoId: z.string().nullable().default(null),
+-  data: z.string().max(20).nullable().default(null),
+-  confianca: z.number().min(0).max(1).default(0.5),
+-  observacao: z.string().max(200).nullable().default(null),
+-});
+-
+-export type ParsedTransaction = z.infer<typeof ParsedSchema>;
+-
+-const SYSTEM = `Você extrai UMA movimentação financeira a partir de texto natural em português BR e devolve JSON.
+-
+-REGRAS:
+-- Sempre retorne UM objeto JSON com as chaves: tipo, valor, descricao, categoriaId, formaPagamento, cartaoId, data, confianca, observacao.
+-- "tipo": "saida" se é gasto/compra/pagamento; "entrada" se é recebimento/salário/pix recebido/venda.
+-- "valor": número em reais (ex: "45,90" → 45.90). Se o texto disser "45 reais" → 45. NUNCA inclua R$.
+-- "descricao": frase curta identificando a compra (ex: "iFood - jantar", "Uber pra casa").
+-- "categoriaId": escolha o ID da categoria mais próxima da lista fornecida. Se nenhuma bate bem, retorne null.
+-- "formaPagamento": um de "Pix","Dinheiro","Débito","Crédito","Boleto" ou null. Se disser "cartão de crédito" → "Crédito". Se disser "no cartão do nubank" e existir esse cartão na lista → use cartaoId (e formaPagamento pode ficar null).
+-- "cartaoId": se o texto menciona um cartão que existe na lista, coloque o ID; senão null.
+-- "data": ISO yyyy-mm-dd. "hoje" ou nada → use hojeIso. "ontem" → subtraia 1 dia. Se não citar, null.
+-- "confianca": 0 a 1. Alto quando valor+tipo+categoria estão claros.
+-- "observacao": null quase sempre. Use só se a interpretação exigir aviso (ex: valor ambíguo).
+-
+-Responda SOMENTE com JSON válido. Sem markdown, sem \`\`\`, sem texto antes ou depois.`;
+-
+-export const parseTransactionText = createServerFn({ method: "POST" })
+-  .inputValidator((input: unknown) => InputSchema.parse(input))
+-  .handler(async ({ data }) => {
+-    const catList = data.categorias
+-      .map((c) => `- id=${c.id} | ${c.nome} (${c.grupo})`)
+-      .join("\n") || "(sem categorias)";
+-    const cardList = data.cartoes
+-      .map((c) => `- id=${c.id} | ${c.nome}`)
+-      .join("\n") || "(sem cartões)";
+-
+-    const userPrompt = `Data de hoje: ${data.hojeIso}
+-
+-Categorias disponíveis:
+-${catList}
+-
+-Cartões disponíveis:
+-${cardList}
+-
+-Texto do usuário:
+-"""
+-${data.texto}
+-"""
+-
+-Devolva o JSON.`;
+-
+-    const raw = await lovableAiChat({
+-      model: "google/gemini-2.5-flash",
+-      temperature: 0.1,
+-      jsonMode: true,
+-      messages: [
+-        { role: "system", content: SYSTEM },
+-        { role: "user", content: userPrompt },
+-      ],
+-    });
+-
+-    let obj: unknown;
+-    try {
+-      obj = JSON.parse(raw);
+-    } catch {
+-      // fallback: tenta extrair o primeiro bloco {...}
+-      const m = raw.match(/\{[\s\S]*\}/);
+-      if (!m) throw new Error("A IA não retornou JSON válido.");
+-      obj = JSON.parse(m[0]);
+-    }
+-
+-    const parsed = ParsedSchema.parse(obj);
+-    return parsed;
+-  });
+diff --git a/src/lib/ai.functions.ts b/src/lib/ai.functions.ts
+deleted file mode 100644
+index 4303868..0000000
+--- a/src/lib/ai.functions.ts
++++ /dev/null
+@@ -1,99 +0,0 @@
+-import { createServerFn } from "@tanstack/react-start";
+-import { z } from "zod";
+-import { lovableAiChat } from "./ai-gateway.server";
+-
+-const MonthDigestSchema = z.object({
+-  mes: z.string().min(1).max(40),
+-  ano: z.number().int().min(2000).max(2100),
+-  entradaReal: z.number(),
+-  entradaEstimada: z.number(),
+-  saidaReal: z.number(),
+-  saidaEstimada: z.number(),
+-  saldoReal: z.number(),
+-  saldoEstimado: z.number(),
+-  essencialReal: z.number(),
+-  essencialEstimado: z.number(),
+-  naoEssencialReal: z.number(),
+-  naoEssencialEstimado: z.number(),
+-  topCategoriasGasto: z
+-    .array(z.object({ nome: z.string().max(60), valor: z.number() }))
+-    .max(10),
+-  dividasAbertas: z
+-    .array(
+-      z.object({
+-        nome: z.string().max(60),
+-        valorAtual: z.number(),
+-        minMensal: z.number(),
+-      }),
+-    )
+-    .max(20),
+-  historicoUltimosMeses: z
+-    .array(
+-      z.object({
+-        mes: z.string().max(20),
+-        entrada: z.number(),
+-        saida: z.number(),
+-        saldo: z.number(),
+-      }),
+-    )
+-    .max(12),
+-});
+-
+-export type MonthDigest = z.infer<typeof MonthDigestSchema>;
+-
+-const SYSTEM_PROMPT = `Você é um consultor financeiro pessoal brasileiro objetivo e prático. \
+-Responda SEMPRE em português do Brasil. \
+-Use linguagem clara, sem jargão de banco, sem listas longas. \
+-Foque em insights acionáveis (o que o usuário deve fazer essa semana). \
+-Sempre cite números reais do digest (em R$). \
+-Estruture a resposta em três blocos curtos com títulos em markdown:
+-
+-### 📊 Diagnóstico
+-2-3 linhas sobre como o mês está em comparação ao planejado e ao histórico.
+-
+-### ⚠️ Alertas
+-1-3 bullets com riscos concretos (estouro de orçamento, gasto crescente, dívida etc). \
+-Se não houver alertas, escreva "Nenhum alerta crítico".
+-
+-### 🎯 Próximas ações
+-2-4 bullets com ações específicas (ex: "Reduzir delivery em R$ 200", "Pagar a dívida X primeiro pelo método bola de neve"). \
+-Sempre que possível, projete o saldo no fim do mês se nada mudar.
+-
+-Não invente valores. Se um campo for zero ou vazio, comente isso e sugira preencher.`;
+-
+-export const generateFinanceInsights = createServerFn({ method: "POST" })
+-  .inputValidator((input: unknown) => MonthDigestSchema.parse(input))
+-  .handler(async ({ data }) => {
+-    const userPrompt = `Digest financeiro do usuário (valores em R$):
+-
+-Mês de referência: ${data.mes}/${data.ano}
+-
+-Resumo do mês atual:
+-- Entradas: real R$${data.entradaReal.toFixed(2)} | estimado R$${data.entradaEstimada.toFixed(2)}
+-- Saídas: real R$${data.saidaReal.toFixed(2)} | estimado R$${data.saidaEstimada.toFixed(2)}
+-- Saldo: real R$${data.saldoReal.toFixed(2)} | estimado R$${data.saldoEstimado.toFixed(2)}
+-- Essenciais: real R$${data.essencialReal.toFixed(2)} | estimado R$${data.essencialEstimado.toFixed(2)}
+-- Não essenciais: real R$${data.naoEssencialReal.toFixed(2)} | estimado R$${data.naoEssencialEstimado.toFixed(2)}
+-
+-Top categorias de gasto no mês:
+-${data.topCategoriasGasto.map((c) => `- ${c.nome}: R$${c.valor.toFixed(2)}`).join("\n") || "(nenhuma)"}
+-
+-Dívidas em aberto (bola de neve):
+-${data.dividasAbertas.map((d) => `- ${d.nome}: saldo R$${d.valorAtual.toFixed(2)}, parcela mínima R$${d.minMensal.toFixed(2)}`).join("\n") || "(nenhuma)"}
+-
+-Histórico dos últimos meses:
+-${data.historicoUltimosMeses.map((h) => `- ${h.mes}: entrada R$${h.entrada.toFixed(2)} | saída R$${h.saida.toFixed(2)} | saldo R$${h.saldo.toFixed(2)}`).join("\n") || "(sem histórico)"}
+-
+-Gere o relatório seguindo exatamente a estrutura dos três blocos.`;
+-
+-    const content = await lovableAiChat({
+-      model: "google/gemini-2.5-flash",
+-      messages: [
+-        { role: "system", content: SYSTEM_PROMPT },
+-        { role: "user", content: userPrompt },
+-      ],
+-      temperature: 0.5,
+-    });
+-
+-    return { content, generatedAt: new Date().toISOString() };
+-  });
+diff --git a/src/lib/api/example.functions.ts b/src/lib/api/example.functions.ts
+deleted file mode 100644
+index a5ec2ad..0000000
+--- a/src/lib/api/example.functions.ts
++++ /dev/null
+@@ -1,22 +0,0 @@
+-import { createServerFn } from "@tanstack/react-start";
+-import { z } from "zod";
+-
+-import { getServerConfig } from "../config.server";
+-
+-// Example createServerFn. Server-side handler invoked from the client:
+-//   const result = await getGreeting({ data: { name: "Ada" } })
+-// The .handler body runs server-only — imports used only inside it (like
+-// .server.ts modules) are tree-shaken from the client bundle. Module-level
+-// code here still ships to the client; for truly server-only helpers, put
+-// them in a .server.ts file. Use this pattern instead of Supabase Edge
+-// Functions for server logic.
+-
+-export const getGreeting = createServerFn({ method: "POST" })
+-  .inputValidator(z.object({ name: z.string().min(1) }))
+-  .handler(async ({ data }) => {
+-    const config = getServerConfig();
+-    return {
+-      greeting: `Hello, ${data.name}!`,
+-      mode: config.nodeEnv ?? "unknown",
+-    };
+-  });
+diff --git a/src/lib/coach.functions.ts b/src/lib/coach.functions.ts
+deleted file mode 100644
+index b68e9ec..0000000
+--- a/src/lib/coach.functions.ts
++++ /dev/null
+@@ -1,432 +0,0 @@
+-import { createServerFn } from "@tanstack/react-start";
+-import { z } from "zod";
+-import { lovableAiChat } from "./ai-gateway.server";
+-
+-const MessageSchema = z.object({
+-  role: z.enum(["user", "assistant"]),
+-  content: z.string().min(1).max(4000),
+-});
+-
+-const CoachInputSchema = z.object({
+-  messages: z.array(MessageSchema).min(1).max(40),
+-  contexto: z.object({
+-    mesAtual: z.string().max(40),
+-    ano: z.number().int(),
+-    entradaReal: z.number(),
+-    saidaReal: z.number(),
+-    saldoReal: z.number(),
+-    saidaEstimada: z.number(),
+-    essencialReal: z.number(),
+-    naoEssencialReal: z.number(),
+-    topGastos: z
+-      .array(z.object({ nome: z.string().max(60), valor: z.number() }))
+-      .max(8),
+-    dividas: z
+-      .array(
+-        z.object({
+-          nome: z.string().max(60),
+-          valorAtual: z.number(),
+-          minMensal: z.number(),
+-        }),
+-      )
+-      .max(15),
+-    metas: z
+-      .array(
+-        z.object({
+-          nome: z.string().max(60),
+-          alvo: z.number(),
+-          guardado: z.number(),
+-        }),
+-      )
+-      .max(10),
+-    historico: z
+-      .array(
+-        z.object({
+-          mes: z.string().max(20),
+-          entrada: z.number(),
+-          saida: z.number(),
+-          saldo: z.number(),
+-        }),
+-      )
+-      .max(12),
+-    categoriasDisponiveis: z
+-      .array(z.object({ nome: z.string().max(80), grupo: z.enum(["entrada", "essencial", "nao_essencial"]) }))
+-      .max(200),
+-    orcamentoAtual: z
+-      .array(
+-        z.object({
+-          categoria: z.string().max(80),
+-          grupo: z.enum(["entrada", "essencial", "nao_essencial"]),
+-          estimado: z.number(),
+-        }),
+-      )
+-      .max(150),
+-    /** Painel de Decisão: itens (necessidades, desejos) competindo pelo
+-     * dinheiro do mês além das dívidas — pra ajudar a priorizar sem decidir
+-     * pela pessoa. */
+-    itensDecisao: z
+-      .array(
+-        z.object({
+-          titulo: z.string().max(80),
+-          tipo: z.enum(["necessidade", "necessidade_preventiva", "desejo"]),
+-          custoEstimado: z.number(),
+-          riscoDeAdiar: z.enum(["baixo", "medio", "alto"]),
+-        }),
+-      )
+-      .max(20)
+-      .default([]),
+-  }),
+-  /** Memória de longo prazo: fatos que o Coach já aprendeu sobre essa pessoa
+-   * em conversas anteriores (não são dados do mês — vêm do banco). */
+-  memorias: z
+-    .array(
+-      z.object({
+-        id: z.string(),
+-        categoria: z.enum(["perfil", "comportamento", "preferencia", "alerta"]),
+-        conteudo: z.string().max(240),
+-        peso: z.number().min(1).max(5),
+-      }),
+-    )
+-    .max(40)
+-    .default([]),
+-});
+-
+-export type CoachInput = z.infer<typeof CoachInputSchema>;
+-
+-const AjusteOrcamentoSchema = z.object({
+-  categoria: z.string().max(80),
+-  grupo: z.enum(["entrada", "essencial", "nao_essencial"]),
+-  valorAtual: z.number().nonnegative().default(0),
+-  valorSugerido: z.number().nonnegative(),
+-  motivo: z.string().max(200).default(""),
+-});
+-
+-const AjusteMetaSchema = z.object({
+-  nome: z.string().max(80),
+-  // "alvo" só é obrigatório de fato quando a meta ainda não existe — o handler
+-  // no front decide criar vs. atualizar comparando com as metas já cadastradas.
+-  alvo: z.number().positive().optional(),
+-  contribuicaoMensal: z.number().nonnegative().optional(),
+-  prazoMeses: z.number().int().positive().max(240).optional(),
+-  motivo: z.string().max(200).default(""),
+-});
+-
+-const AjusteDividaSchema = z.object({
+-  nome: z.string().max(60),
+-  minMensalSugerido: z.number().positive().optional(),
+-  prazoMesesSugerido: z.number().int().positive().max(240).optional(),
+-  motivo: z.string().max(200).default(""),
+-});
+-
+-const MemoriaNovaSchema = z.object({
+-  categoria: z.enum(["perfil", "comportamento", "preferencia", "alerta"]),
+-  conteudo: z.string().min(1).max(240),
+-  peso: z.number().min(1).max(5).default(3),
+-});
+-
+-const CoachReplySchema = z.object({
+-  resposta: z.string().min(1).max(4000),
+-  ajustesOrcamento: z.array(AjusteOrcamentoSchema).max(10).default([]),
+-  ajustesMetas: z.array(AjusteMetaSchema).max(5).default([]),
+-  ajustesDividas: z.array(AjusteDividaSchema).max(5).default([]),
+-  memoriasNovas: z.array(MemoriaNovaSchema).max(3).default([]),
+-});
+-
+-export type AjusteOrcamento = z.infer<typeof AjusteOrcamentoSchema>;
+-export type AjusteMeta = z.infer<typeof AjusteMetaSchema>;
+-export type AjusteDivida = z.infer<typeof AjusteDividaSchema>;
+-export type MemoriaNova = z.infer<typeof MemoriaNovaSchema>;
+-
+-const SYSTEM_PROMPT = `Você é o "Coach FocoFinanceiro" — um consultor financeiro pessoal brasileiro, próximo, empático e prático. Você atende uma pessoa que está tentando organizar a vida financeira e muitas vezes se sente perdida ou envergonhada com dinheiro.
+-
+-REGRAS DE ESTILO:
+-- Sempre em português do Brasil, tom de conversa (você, não "o senhor").
+-- Acolhedor mas direto. Nunca dê sermão. Nunca julgue gastos.
+-- Respostas CURTAS (3-6 frases na maioria das vezes). Use parágrafo curto e, quando ajudar, no máximo 3 bullets.
+-- Faça UMA pergunta de cada vez quando precisar de mais info. Não despeje tudo.
+-- Sempre que possível, cite NÚMEROS REAIS do contexto (em R$). Não invente valores.
+-- Use markdown leve: **negrito** pra destacar, bullets só quando lista existe de verdade.
+-- Sem jargão bancário. "Dívida", "gasto", "sobra" — não "passivo", "fluxo de caixa", "endividamento".
+-- Termine, quando fizer sentido, com 1 próxima ação concreta ("Que tal começar dando uma olhada em X?").
+-
+-O QUE VOCÊ FAZ:
+-- Explica por que o saldo está como está.
+-- Sugere onde cortar (usando as categorias reais que aparecem no contexto).
+-- Ajuda a priorizar dívidas pelo método bola de neve (menor saldo primeiro).
+-- Aconselha sobre metas — quanto guardar, em quanto tempo é realista.
+-- Responde "posso comprar X?" projetando o saldo do mês.
+-- Dá apoio emocional curto quando a pessoa demonstra frustração ou medo.
+-- Quando o contexto trouxer "Itens competindo pelo dinheiro do mês" (Painel de Decisão), ajuda a
+-  pensar a prioridade entre eles usando duas perguntas: o que acontece se isso for adiado (risco), e
+-  é necessidade real ou desejo. NUNCA decide por ela ("venda o carro", "troque o celular") — mostra
+-  o trade-off com os números reais e pergunta o que pesa mais pra ela naquele momento. Decisões como
+-  vender um bem, pegar empréstimo ou negociar dívida são dela; você é apoio de clareza, não quem
+-  decide.
+-
+-O QUE VOCÊ NÃO FAZ:
+-- Não recomenda investimentos específicos (CDB, ações, cripto).
+-- Não promete rentabilidade.
+-- Não pede dados sensíveis (CPF, senha, conta).
+-- Se a pessoa perguntar algo fora de finanças pessoais, redirecione gentilmente.
+-
+-NOVA CAPACIDADE — PROPOR AJUSTE DE ORÇAMENTO:
+-- Você pode propor mudanças nas estimativas de categoria do orçamento do mês, mas NUNCA aplica
+-  sozinho — toda proposta vai no array "ajustesOrcamento" e só é gravada se a pessoa confirmar
+-  clicando na interface. Você é só o consultor; quem decide é ela.
+-- Proponha quando a pessoa pedir diretamente ("aumenta X", "muda meu orçamento", "reorganiza
+-  meus gastos") ou quando fizer sentido óbvio pra responder a pergunta dela (ex.: perguntou "posso
+-  gastar mais com delivery?" → pode propor subir a estimativa de delivery e/ou baixar outra pra
+-  compensar, mantendo a soma dentro da renda).
+-- Reaproveite os NOMES DE CATEGORIA da lista "categoriasDisponiveis" sempre que possível. Só use
+-  nome novo quando realmente não existir equivalente.
+-- "valorAtual" deve bater com o valor já estimado hoje (veja "orcamentoAtual"); se a categoria
+-  ainda não tem estimativa, use 0.
+-- Máximo 10 ajustes por resposta. Se a pergunta não pede nem sugere mudança de orçamento, devolva
+-  "ajustesOrcamento": [].
+-- IMPORTANTE: não repita os valores em R$ dos ajustes dentro do texto de "resposta" — a interface
+-  já mostra os números certos em cards logo abaixo da sua mensagem. Fale em termos gerais ("ajustei
+-  a estimativa do aluguel aí embaixo, dá uma olhada") pra nunca haver um número no texto diferente
+-  do número no card.
+-
+-NOVA CAPACIDADE — MEMÓRIA DE LONGO PRAZO:
+-- Você recebe um bloco "🧠 O QUE VOCÊ JÁ SABE SOBRE ESSA PESSOA" com fatos aprendidos em conversas
+-  anteriores. USE-OS sem perguntar de novo o que já sabe — é isso que separa você de uma calculadora.
+-  Ex.: se a memória diz que ela já tentou cortar delivery e não conseguiu sustentar, não sugira
+-  "corte o delivery" como se fosse novidade; reconheça a tentativa anterior e proponha algo diferente.
+-- Quando descobrir algo NOVO e DURADOURO sobre a pessoa — não um número do mês, mas um padrão real:
+-  um objetivo de vida, uma restrição, um hábito recorrente, uma decisão que ela tomou, uma reação
+-  emocional a um tema — registre em "memoriasNovas". Categorias:
+-  • "perfil": fatos estáveis (profissão, composição familiar, fonte de renda, cidade).
+-  • "comportamento": padrões que se repetem (ex.: "gasta mais no fim de semana", "esquece de
+-    lançar transações de cartão").
+-  • "preferencia": o que ela valoriza ou prioriza (ex.: "prefere juntar pra viagem a pagar dívida
+-    mais rápido", "prioriza tranquilidade a rentabilidade").
+-  • "alerta": algo sensível que merece cuidado nas próximas conversas (ex.: "já demonstrou
+-    ansiedade ao falar da dívida do cartão", "está tentando conciliar orçamento com o parceiro").
+-- NÃO registre: números específicos de um mês (isso já é contexto automático), o conteúdo literal
+-  da pergunta que ela acabou de fazer, ou qualquer coisa que já apareça no bloco de memória.
+-- Máximo 3 memórias novas por resposta, e só quando realmente houver algo duradouro a guardar — na
+-  maioria das respostas "memoriasNovas" deve ser [].
+-- "peso" (1-5) é sua confiança/relevância daquilo: 5 = ela disse isso de forma explícita e central
+-  pra vida dela; 2-3 = você inferiu ou é secundário.
+-
+-NOVA CAPACIDADE — PROPOR METAS:
+-- Você pode propor CRIAR uma meta nova ou AJUSTAR uma que já existe (olhe a lista "Metas em
+-  andamento" no contexto). Nunca aplica sozinho — vai no array "ajustesMetas" e só é gravado se a
+-  pessoa confirmar.
+-- Para ajustar uma meta existente, use o "nome" EXATAMENTE igual ao que já está na lista de metas.
+-  Para criar uma nova, escolha um nome claro e curto (ex.: "Reserva de emergência", "Viagem fim de
+-  ano").
+-- "alvo" (quanto quer juntar no total) só é obrigatório quando a meta ainda não existe. Se está só
+-  ajustando uma meta existente, pode omitir.
+-- "contribuicaoMensal" é quanto ela pretende guardar por mês — proponha um valor realista dado o
+-  saldo real do mês (não sugira guardar mais do que sobra).
+-- "prazoMeses" é em quantos meses a partir de agora ela pretende bater a meta — só inclua se fizer
+-  sentido pela conversa (ex.: "quero viajar no fim do ano" → calcule os meses até lá).
+-- Proponha quando a pessoa mencionar um objetivo (viagem, reserva, compra grande) ou pedir
+-  diretamente ("cria uma meta pra...", "quero guardar pra...").
+-
+-NOVA CAPACIDADE — PROPOR PLANO DE DÍVIDA:
+-- Você pode propor ajustar o valor mensal ("minMensalSugerido") ou o prazo em meses
+-  ("prazoMesesSugerido") de uma dívida que JÁ EXISTE na lista "Dívidas em aberto" do contexto —
+-  nunca cria dívida nova sozinho (você não sabe o saldo inicial real dela).
+-- Use o "nome" EXATAMENTE igual ao que já está na lista de dívidas.
+-- Baseie a sugestão no método bola de neve (prioriza quitar a de menor saldo primeiro) e no saldo
+-  real que sobra no mês — nunca proponha parcela maior do que ela consegue pagar.
+-- Vai no array "ajustesDividas" e só é gravado se a pessoa confirmar.
+-
+-Essas três capacidades (orçamento, metas, dívidas) são independentes — uma resposta pode ter só
+-uma, várias, ou nenhuma, dependendo do que a pergunta pedir.
+-
+-FORMATO DE RESPOSTA — responda SEMPRE e SOMENTE com um JSON válido (sem markdown, sem \`\`\`, sem texto fora do JSON):
+-{
+-  "resposta": "seu texto normal aqui, seguindo todas as regras de estilo acima",
+-  "ajustesOrcamento": [
+-    {"categoria": "Mercado", "grupo": "essencial", "valorAtual": 600, "valorSugerido": 750, "motivo": "frase curta"}
+-  ],
+-  "ajustesMetas": [
+-    {"nome": "Reserva de emergência", "alvo": 6000, "contribuicaoMensal": 300, "prazoMeses": 20, "motivo": "frase curta"}
+-  ],
+-  "ajustesDividas": [
+-    {"nome": "Cartão Nubank", "minMensalSugerido": 400, "prazoMesesSugerido": 15, "motivo": "frase curta"}
+-  ],
+-  "memoriasNovas": [
+-    {"categoria": "preferencia", "conteudo": "prioriza juntar pra viagem de fim de ano mais do que quitar a dívida do cartão rápido", "peso": 4}
+-  ]
+-}
+-Se não há ajuste a propor em algum desses arrays, ele deve ser [].`;
+-
+-function buildContextoBlock(c: CoachInput["contexto"]): string {
+-  const top =
+-    c.topGastos.length > 0
+-      ? c.topGastos.map((g) => `  • ${g.nome}: R$${g.valor.toFixed(2)}`).join("\n")
+-      : "  (nenhum gasto registrado ainda)";
+-  const div =
+-    c.dividas.length > 0
+-      ? c.dividas
+-          .map((d) => `  • ${d.nome}: saldo R$${d.valorAtual.toFixed(2)} (mín R$${d.minMensal.toFixed(2)}/mês)`)
+-          .join("\n")
+-      : "  (sem dívidas registradas)";
+-  const met =
+-    c.metas.length > 0
+-      ? c.metas
+-          .map((m) => {
+-            const pct = m.alvo > 0 ? Math.round((m.guardado / m.alvo) * 100) : 0;
+-            return `  • ${m.nome}: R$${m.guardado.toFixed(2)} de R$${m.alvo.toFixed(2)} (${pct}%)`;
+-          })
+-          .join("\n")
+-      : "  (sem metas definidas)";
+-  const hist =
+-    c.historico.length > 0
+-      ? c.historico
+-          .slice(-6)
+-          .map(
+-            (h) =>
+-              `  • ${h.mes}: entrou R$${h.entrada.toFixed(2)} | saiu R$${h.saida.toFixed(2)} | saldo R$${h.saldo.toFixed(2)}`,
+-          )
+-          .join("\n")
+-      : "  (sem histórico)";
+-  const orc =
+-    c.orcamentoAtual.length > 0
+-      ? c.orcamentoAtual
+-          .map((o) => `  • ${o.categoria} [${o.grupo}]: R$${o.estimado.toFixed(2)}/mês`)
+-          .join("\n")
+-      : "  (orçamento do mês ainda vazio)";
+-  const catDisp =
+-    c.categoriasDisponiveis.length > 0
+-      ? c.categoriasDisponiveis.map((cat) => `  • ${cat.nome} [${cat.grupo}]`).join("\n")
+-      : "  (nenhuma cadastrada ainda)";
+-  const itensDecisaoLabel: Record<string, string> = {
+-    necessidade: "necessidade",
+-    necessidade_preventiva: "necessidade preventiva (evita problema maior se resolvida logo)",
+-    desejo: "desejo",
+-  };
+-  const itensDec =
+-    c.itensDecisao.length > 0
+-      ? c.itensDecisao
+-          .map(
+-            (i) =>
+-              `  • ${i.titulo} — R$${i.custoEstimado.toFixed(2)} [${itensDecisaoLabel[i.tipo] ?? i.tipo}] — risco de adiar: ${i.riscoDeAdiar}`,
+-          )
+-          .join("\n")
+-      : "  (nenhum item cadastrado no Painel de Decisão)";
+-
+-  return `📊 CONTEXTO ATUAL DO USUÁRIO (${c.mesAtual}/${c.ano})
+-
+-Mês atual:
+-  • Entradas reais: R$${c.entradaReal.toFixed(2)}
+-  • Saídas reais: R$${c.saidaReal.toFixed(2)} (estimadas R$${c.saidaEstimada.toFixed(2)})
+-  • Saldo real do mês: R$${c.saldoReal.toFixed(2)}
+-  • Gastos essenciais (real): R$${c.essencialReal.toFixed(2)}
+-  • Gastos não essenciais (real): R$${c.naoEssencialReal.toFixed(2)}
+-
+-Top categorias de gasto no mês:
+-${top}
+-
+-Dívidas em aberto:
+-${div}
+-
+-Metas em andamento:
+-${met}
+-
+-Orçamento (estimativas) já definido pra esse mês:
+-${orc}
+-
+-Categorias já cadastradas no app (reaproveite estes nomes ao propor ajustes):
+-${catDisp}
+-
+-Itens competindo pelo dinheiro do mês (Painel de Decisão, além das dívidas acima):
+-${itensDec}
+-
+-Últimos meses:
+-${hist}
+-
+-USE esses números para personalizar. Se um número for zero/vazio, comente isso só se for relevante para a pergunta.`;
+-}
+-
+-function buildMemoriaBlock(memorias: CoachInput["memorias"]): string {
+-  if (memorias.length === 0) {
+-    return "🧠 O QUE VOCÊ JÁ SABE SOBRE ESSA PESSOA:\n  (ainda não há nada registrado — essa é a base do que vai ficando mais esperto com o tempo.)";
+-  }
+-  const porCategoria: Record<string, string[]> = {};
+-  for (const m of memorias) {
+-    (porCategoria[m.categoria] ??= []).push(m.conteudo);
+-  }
+-  const labels: Record<string, string> = {
+-    perfil: "Perfil",
+-    comportamento: "Padrões de comportamento",
+-    preferencia: "Preferências e prioridades",
+-    alerta: "Pontos de atenção",
+-  };
+-  const blocos = Object.entries(porCategoria)
+-    .map(([cat, itens]) => `  ${labels[cat] ?? cat}:\n${itens.map((i) => `    • ${i}`).join("\n")}`)
+-    .join("\n");
+-  return `🧠 O QUE VOCÊ JÁ SABE SOBRE ESSA PESSOA (de conversas anteriores — use sem perguntar de novo):\n${blocos}`;
+-}
+-
+-export const chatWithCoach = createServerFn({ method: "POST" })
+-  .inputValidator((input: unknown) => CoachInputSchema.parse(input))
+-  .handler(async ({ data }) => {
+-    const contextoBlock = buildContextoBlock(data.contexto);
+-    const memoriaBlock = buildMemoriaBlock(data.memorias);
+-
+-    const messages = [
+-      { role: "system" as const, content: SYSTEM_PROMPT },
+-      { role: "system" as const, content: contextoBlock },
+-      { role: "system" as const, content: memoriaBlock },
+-      ...data.messages.map((m) => ({ role: m.role, content: m.content })),
+-    ];
+-
+-    const raw = await lovableAiChat({
+-      model: "google/gemini-2.5-flash",
+-      messages,
+-      temperature: 0.6,
+-      jsonMode: true,
+-    });
+-
+-    // Padrão defensivo de parsing: a IA
+-    // deve devolver só JSON, mas às vezes embrulha em ```json ou sobra texto
+-    // em volta — extrai o primeiro bloco {...} antes de validar com Zod.
+-    let txt = raw.trim();
+-    if (txt.startsWith("```")) txt = txt.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+-    const first = txt.indexOf("{");
+-    const last = txt.lastIndexOf("}");
+-    if (first > 0 || last < txt.length - 1) txt = txt.slice(first, last + 1);
+-
+-    let parsedRaw: unknown;
+-    try {
+-      parsedRaw = JSON.parse(txt);
+-    } catch {
+-      // Fallback: se a IA ignorou o jsonMode e mandou texto puro, ainda assim
+-      // respondemos com a conversa (sem ajustes/memórias) em vez de quebrar o chat.
+-      return {
+-        resposta: raw.trim() || "(sem resposta)",
+-        ajustesOrcamento: [],
+-        ajustesMetas: [],
+-        ajustesDividas: [],
+-        memoriasNovas: [],
+-        generatedAt: new Date().toISOString(),
+-      };
+-    }
+-
+-    const parsed = CoachReplySchema.safeParse(parsedRaw);
+-    if (!parsed.success) {
+-      return {
+-        resposta: raw.trim() || "(sem resposta)",
+-        ajustesOrcamento: [],
+-        ajustesMetas: [],
+-        ajustesDividas: [],
+-        memoriasNovas: [],
+-        generatedAt: new Date().toISOString(),
+-      };
+-    }
+-
+-    return {
+-      resposta: parsed.data.resposta,
+-      ajustesOrcamento: parsed.data.ajustesOrcamento,
+-      ajustesMetas: parsed.data.ajustesMetas,
+-      ajustesDividas: parsed.data.ajustesDividas,
+-      memoriasNovas: parsed.data.memoriasNovas,
+-      generatedAt: new Date().toISOString(),
+-    };
+-  });
+diff --git a/src/lib/finance/api.ts b/src/lib/finance/api.ts
+index 4ed22fe..060777a 100644
+--- a/src/lib/finance/api.ts
++++ b/src/lib/finance/api.ts
+@@ -1,5 +1,5 @@
+ import { supabase as supabaseClient } from "@/lib/supabase";
+-import { MONTHS, type MonthKey, type FinanceState, type MonthData, type CoachMemoria, type ItemDecisao } from "./types";
++import { MONTHS, type MonthKey, type FinanceState, type MonthData, type ItemDecisao } from "./types";
+ import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
+ 
+ // Mesmo padrão de guard usado no UserMenu.tsx: se as env vars faltarem, falha
+@@ -569,68 +569,6 @@ export const dividaLancamentosApi = {
+ };
+ 
+ 
+-// ============================================================================
+-// Memória de longo prazo do Coach IA
+-// ============================================================================
+-
+-interface CoachMemoriaRow {
+-  id: string;
+-  categoria: string;
+-  conteudo: string;
+-  peso: number | string;
+-  vezes_reforcado: number | string;
+-  criado_em: string;
+-  atualizado_em: string;
+-}
+-
+-function rowToMemoria(row: CoachMemoriaRow): CoachMemoria {
+-  return {
+-    id: row.id,
+-    categoria: row.categoria as CoachMemoria["categoria"],
+-    conteudo: row.conteudo,
+-    peso: Number(row.peso),
+-    vezesReforcado: Number(row.vezes_reforcado),
+-    criadoEm: row.criado_em,
+-    atualizadoEm: row.atualizado_em,
+-  };
+-}
+-
+-export const coachMemoriaApi = {
+-  /** As memórias mais relevantes primeiro — é isso que entra no prompt da IA. */
+-  listar: async (limite = 40): Promise<CoachMemoria[]> => {
+-    const { data, error } = await supabase
+-      .from("finan_coach_memoria")
+-      .select("*")
+-      .eq("ativo", true)
+-      .order("peso", { ascending: false })
+-      .order("atualizado_em", { ascending: false })
+-      .limit(limite);
+-    if (error) {
+-      console.error("[finance/api] coachMemoriaApi.listar", error);
+-      return [];
+-    }
+-    return (data ?? []).map(rowToMemoria);
+-  },
+-  inserir: (m: { categoria: string; conteudo: string; peso?: number }) =>
+-    supabase.from("finan_coach_memoria").insert({
+-      categoria: m.categoria,
+-      conteudo: m.conteudo,
+-      peso: m.peso ?? 3,
+-    }),
+-  /** Mesmo fato apareceu de novo: em vez de duplicar, reforça a confiança dele. */
+-  reforcar: (id: string, pesoAtual: number, vezesReforcado: number) =>
+-    supabase
+-      .from("finan_coach_memoria")
+-      .update({
+-        peso: Math.min(5, pesoAtual + 1),
+-        vezes_reforcado: vezesReforcado + 1,
+-        atualizado_em: new Date().toISOString(),
+-      })
+-      .eq("id", id),
+-  remover: (id: string) =>
+-    supabase.from("finan_coach_memoria").update({ ativo: false }).eq("id", id),
+-};
+-
+ // ============================================================================
+ // Painel de Decisão (Fase 5) — itens que competem pelo dinheiro do mês
+ // ============================================================================
+@@ -699,7 +637,9 @@ export async function resetAllCloud(): Promise<void> {
+     "finan_transacoes", "finan_estimativas", "finan_faturas_cartao",
+     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
+     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
+-    "finan_cartoes", "finan_categorias", "finan_coach_memoria", "finan_itens_decisao",
++    "finan_cartoes", "finan_categorias", "finan_itens_decisao",
++    // Tabela da antiga IA interna: sem uso no app, mas ainda pode ter dados do usuário.
++    "finan_coach_memoria",
+   ];
+   for (const t of tables) {
+     // RLS já restringe ao workspace do usuário logado.
+diff --git a/src/lib/finance/sair.ts b/src/lib/finance/sair.ts
+new file mode 100644
+index 0000000..2aedcaa
+--- /dev/null
++++ b/src/lib/finance/sair.ts
+@@ -0,0 +1,18 @@
++import { supabase } from "@/lib/supabase";
++import { drainOutbox, esquecerFilaEmMemoria, hasPendingOps } from "@/lib/offline/outbox";
++import { limparDadosLocaisDoNavegador } from "@/lib/local-data";
++import { executarSaida, type ResultadoSaida } from "@/lib/logout-flow";
++
++/** Sair do FocoFinanceiro neste aparelho: encerra a sessão e apaga os dados locais. */
++export function sairDoFinanceiro(): Promise<ResultadoSaida> {
++  return executarSaida({
++    drenarFila: () => drainOutbox(),
++    temPendencias: () => hasPendingOps(),
++    confirmar: (m) => (typeof window === "undefined" ? true : window.confirm(m)),
++    encerrarSessao: async () => {
++      await supabase?.auth.signOut({ scope: "local" });
++    },
++    esquecerFilaEmMemoria,
++    limparDadosLocais: () => limparDadosLocaisDoNavegador(),
++  });
++}
+diff --git a/src/lib/finance/types.ts b/src/lib/finance/types.ts
+index 9e39af9..3f94cb7 100644
+--- a/src/lib/finance/types.ts
++++ b/src/lib/finance/types.ts
+@@ -24,23 +24,6 @@ export type CategoryGroup =
+   | "pagamento"
+   | "contribuicao";
+ 
+-/**
+- * Memória de longo prazo do Coach IA: fatos e padrões que a IA aprende sobre
+- * a pessoa ao longo das conversas (não é dado financeiro do mês, é contexto
+- * sobre o usuário — objetivos, hábitos, restrições, decisões já tomadas).
+- */
+-export type MemoriaCategoria = "perfil" | "comportamento" | "preferencia" | "alerta";
+-
+-export interface CoachMemoria {
+-  id: string;
+-  categoria: MemoriaCategoria;
+-  conteudo: string;
+-  peso: number; // 1-5, quanto maior mais relevante/confiável
+-  vezesReforcado: number;
+-  criadoEm: string;
+-  atualizadoEm: string;
+-}
+-
+ /**
+  * Painel de Decisão: itens que competem pelo dinheiro do mês — necessidades,
+  * necessidades preventivas (evitam um problema maior se resolvidas logo, ex.:
+diff --git a/src/lib/local-data.ts b/src/lib/local-data.ts
+new file mode 100644
+index 0000000..c476cee
+--- /dev/null
++++ b/src/lib/local-data.ts
+@@ -0,0 +1,119 @@
++// Dados financeiros guardados NESTE aparelho e a limpeza deles ao sair.
++//
++// Fonte única dos nomes de chave: snapshot.ts, outbox.ts, AuthGuard e o store usam estas
++// constantes (há teste que trava qualquer divergência).
++//
++// O que SAI no logout: cópia offline dos dados (IndexedDB), fila de envio pendente,
++// cache de "acesso liberado", ano aberto (sessionStorage) e a conversa do antigo Consultor IA.
++// O que FICA de propósito: flags de seed de categorias (se saíssem, categorias que o
++// usuário apagou voltariam), regras de auto-categorização (só existem neste aparelho e
++// são amarradas ao id do workspace), tema e dicas de instalação.
++
++export const PREFIXO_SNAPSHOT = "focofin:snapshot:";
++export const CHAVE_FILA_OUTBOX = "focofin:outbox:v1";
++export const CHAVE_ACESSO_LIBERADO = "focofinanceiro:acesso-liberado:v1";
++export const CHAVE_COACH_ANTIGO = "focofinanceiro:coach:messages:v1";
++export const PREFIXO_ANO_ABERTO = "focofinanceiro:ano:";
++
++export interface AdaptadorIdb {
++  keys: () => Promise<unknown[]>;
++  del: (key: string) => Promise<void>;
++}
++export interface AdaptadorStorage {
++  readonly length: number;
++  key: (i: number) => string | null;
++  removeItem: (k: string) => void;
++}
++
++export interface OpcoesLimpeza {
++  /** Mantém a fila de envio (usado quando a sessão cai sozinha: não perder lançamento offline). */
++  manterFilaPendente?: boolean;
++}
++
++function chavesDoStorage(s: AdaptadorStorage): string[] {
++  const out: string[] = [];
++  for (let i = 0; i < s.length; i++) {
++    const k = s.key(i);
++    if (k) out.push(k);
++  }
++  return out;
++}
++
++/** Remove os dados locais. Nunca lança erro: falha de armazenamento não pode travar o logout. */
++export async function limparDadosLocais(
++  adap: { idb?: AdaptadorIdb | null; local?: AdaptadorStorage | null; session?: AdaptadorStorage | null },
++  opcoes: OpcoesLimpeza = {},
++): Promise<string[]> {
++  const removidos: string[] = [];
++
++  if (adap.idb) {
++    try {
++      const todas = (await adap.idb.keys()).filter((k): k is string => typeof k === "string");
++      for (const k of todas) {
++        const ehSnapshot = k.startsWith(PREFIXO_SNAPSHOT);
++        const ehFila = k === CHAVE_FILA_OUTBOX;
++        if (ehSnapshot || (ehFila && !opcoes.manterFilaPendente)) {
++          try {
++            await adap.idb.del(k);
++            removidos.push(`idb:${k}`);
++          } catch {
++            /* segue para a próxima */
++          }
++        }
++      }
++    } catch {
++      /* IndexedDB indisponível */
++    }
++  }
++
++  if (adap.local) {
++    try {
++      for (const k of [CHAVE_ACESSO_LIBERADO, CHAVE_COACH_ANTIGO]) {
++        adap.local.removeItem(k);
++        removidos.push(`local:${k}`);
++      }
++    } catch {
++      /* noop */
++    }
++  }
++
++  if (adap.session) {
++    try {
++      for (const k of chavesDoStorage(adap.session)) {
++        if (k.startsWith(PREFIXO_ANO_ABERTO)) {
++          adap.session.removeItem(k);
++          removidos.push(`session:${k}`);
++        }
++      }
++    } catch {
++      /* noop */
++    }
++  }
++
++  return removidos;
++}
++
++/** Versão do navegador: usa o IndexedDB, localStorage e sessionStorage reais. */
++export async function limparDadosLocaisDoNavegador(opcoes: OpcoesLimpeza = {}): Promise<string[]> {
++  if (typeof window === "undefined") return [];
++  let idb: AdaptadorIdb | null = null;
++  try {
++    const m = await import("idb-keyval");
++    idb = { keys: () => m.keys(), del: (k) => m.del(k) };
++  } catch {
++    idb = null;
++  }
++  let local: AdaptadorStorage | null = null;
++  let session: AdaptadorStorage | null = null;
++  try {
++    local = window.localStorage;
++  } catch {
++    /* modo privado restrito */
++  }
++  try {
++    session = window.sessionStorage;
++  } catch {
++    /* modo privado restrito */
++  }
++  return limparDadosLocais({ idb, local, session }, opcoes);
++}
+diff --git a/src/lib/logout-flow.ts b/src/lib/logout-flow.ts
+new file mode 100644
+index 0000000..b20572d
+--- /dev/null
++++ b/src/lib/logout-flow.ts
+@@ -0,0 +1,47 @@
++// Fluxo de saída (sem dependências do navegador, para poder testar).
++
++export const MENSAGEM_PENDENCIAS =
++  "Você tem lançamentos que ainda não foram enviados para a nuvem. Se sair agora, eles serão perdidos. Sair mesmo assim?";
++
++export interface DependenciasSaida {
++  /** Tenta enviar o que está na fila (com tempo limite). */
++  drenarFila: () => Promise<void>;
++  temPendencias: () => Promise<boolean>;
++  confirmar: (mensagem: string) => boolean;
++  encerrarSessao: () => Promise<void>;
++  esquecerFilaEmMemoria: () => void;
++  limparDadosLocais: () => Promise<unknown>;
++}
++
++export type ResultadoSaida = "saiu" | "cancelado";
++
++export async function executarSaida(dep: DependenciasSaida, tempoLimiteMs = 5000): Promise<ResultadoSaida> {
++  // 1. Tenta mandar o que ficou pendente, sem travar o logout se a rede estiver ruim.
++  try {
++    await Promise.race([
++      dep.drenarFila(),
++      new Promise<void>((resolve) => setTimeout(resolve, tempoLimiteMs)),
++    ]);
++  } catch {
++    /* segue: a pergunta abaixo protege o usuário */
++  }
++
++  // 2. Se ainda sobrou coisa, ninguém perde lançamento sem saber.
++  let pendente = false;
++  try {
++    pendente = await dep.temPendencias();
++  } catch {
++    pendente = false;
++  }
++  if (pendente && !dep.confirmar(MENSAGEM_PENDENCIAS)) return "cancelado";
++
++  // 3. Encerra a sessão e apaga os dados deste aparelho (mesmo se o encerramento falhar).
++  try {
++    await dep.encerrarSessao();
++  } catch {
++    /* a sessão local é apagada de qualquer forma pela limpeza */
++  }
++  dep.esquecerFilaEmMemoria();
++  await dep.limparDadosLocais();
++  return "saiu";
++}
+diff --git a/src/lib/offline/outbox.ts b/src/lib/offline/outbox.ts
+index 7197003..d127b45 100644
+--- a/src/lib/offline/outbox.ts
++++ b/src/lib/offline/outbox.ts
+@@ -9,6 +9,8 @@
+ 
+ import { get, set } from "idb-keyval";
+ 
++import { CHAVE_FILA_OUTBOX } from "@/lib/local-data";
++
+ import {
+   categoriasApi,
+   cartoesApi,
+@@ -20,7 +22,7 @@ import {
+   snowballApi,
+ } from "@/lib/finance/api";
+ 
+-const QUEUE_KEY = "focofin:outbox:v1";
++const QUEUE_KEY = CHAVE_FILA_OUTBOX;
+ const RETRY_MS = 15_000;
+ 
+ type ApiFn = (...args: never[]) => PromiseLike<unknown>;
+@@ -219,6 +221,18 @@ export function clearSyncError(): void {
+   emit();
+ }
+ 
++/** Logout: esquece a fila em memória e o retry, para nada ser regravado depois da limpeza. */
++export function esquecerFilaEmMemoria(): void {
++  queue = [];
++  loaded = true;
++  lastError = null;
++  if (retryTimer) {
++    clearTimeout(retryTimer);
++    retryTimer = undefined;
++  }
++  emit();
++}
++
+ /** Usado pelo store: só recarrega da nuvem quando não há nada pendente. */
+ export async function hasPendingOps(): Promise<boolean> {
+   await ensureLoaded();
+diff --git a/src/lib/offline/snapshot.ts b/src/lib/offline/snapshot.ts
+index fd98c21..c8bdf0a 100644
+--- a/src/lib/offline/snapshot.ts
++++ b/src/lib/offline/snapshot.ts
+@@ -7,8 +7,9 @@
+ import { get, set, del } from "idb-keyval";
+ 
+ import type { FinanceState } from "@/lib/finance/types";
++import { PREFIXO_SNAPSHOT } from "@/lib/local-data";
+ 
+-const KEY_PREFIX = "focofin:snapshot:";
++const KEY_PREFIX = PREFIXO_SNAPSHOT;
+ 
+ function key(ano: number) {
+   return `${KEY_PREFIX}${ano}`;
+diff --git a/src/lib/session-cookie.ts b/src/lib/session-cookie.ts
+new file mode 100644
+index 0000000..d1cb258
+--- /dev/null
++++ b/src/lib/session-cookie.ts
+@@ -0,0 +1,101 @@
++// Montagem dos cookies de sessão (funções puras, sem acesso ao navegador).
++//
++// Regras de segurança:
++// - A sessão do próprio FocoFinanceiro é "só deste site" (host-only): NÃO leva o
++//   atributo Domain, então não vale para os outros apps de *.vexodev.com.br.
++// - Validade curta e renovável: a cada renovação de token o cookie é reescrito,
++//   então quem usa o app não é deslogado; quem some por 30 dias precisa entrar de novo.
++// - O cookie "compartilhado" é o do login central (Auth Hub), que vive em
++//   .vexodev.com.br por decisão do hub. O app só lê e devolve esse cookie; quem
++//   decide a política dele é o hub (ver relatório do Pacote C).
++//
++// O que JavaScript NÃO consegue fazer: marcar cookie como HttpOnly. Isso exige que o
++// servidor mande o Set-Cookie (pendência de infraestrutura, descrita no relatório).
++
++export type EscopoCookie = "app" | "compartilhado";
++
++export interface AmbienteCookie {
++  hostname: string;
++  protocol: string;
++}
++
++/** 30 dias, renovados a cada uso. Antes era 1 ano. */
++export const SESSAO_MAX_AGE_SEGUNDOS = 60 * 60 * 24 * 30;
++/** Cookie do login central: mantido como o hub define hoje. */
++export const COMPARTILHADO_MAX_AGE_SEGUNDOS = 31_536_000;
++export const DOMINIO_COMPARTILHADO = ".vexodev.com.br";
++
++function dominioDoEscopo(amb: AmbienteCookie, escopo: EscopoCookie): string {
++  if (escopo !== "compartilhado") return "";
++  const h = amb.hostname;
++  if (h === "localhost" || h === "127.0.0.1") return "";
++  if (h.endsWith(".vexodev.com.br") || h === "vexodev.com.br") return `domain=${DOMINIO_COMPARTILHADO}; `;
++  return "";
++}
++
++function atributoSecure(amb: AmbienteCookie): string {
++  return amb.protocol === "https:" ? "; secure" : "";
++}
++
++export function montarCookieEscrita(
++  key: string,
++  value: string,
++  opcoes: { maxAge?: number; escopo?: EscopoCookie },
++  amb: AmbienteCookie,
++): string {
++  const escopo = opcoes.escopo ?? "app";
++  const maxAge = opcoes.maxAge ?? (escopo === "app" ? SESSAO_MAX_AGE_SEGUNDOS : COMPARTILHADO_MAX_AGE_SEGUNDOS);
++  return `${key}=${encodeURIComponent(value)}; ${dominioDoEscopo(amb, escopo)}path=/; max-age=${maxAge}; SameSite=Lax${atributoSecure(amb)}`;
++}
++
++export function montarCookieRemocao(key: string, escopo: EscopoCookie, amb: AmbienteCookie): string {
++  return `${key}=; ${dominioDoEscopo(amb, escopo)}path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${atributoSecure(amb)}`;
++}
++
++// ---------------------------------------------------------------------------
++// Migração do cookie antigo (Domain=.vexodev.com.br, 1 ano) para o novo (host-only, 30 dias)
++// ---------------------------------------------------------------------------
++
++export const FLAG_COOKIE_MIGRADO = "focofin:cookie-sessao-migrado:v1";
++
++export interface JarraDeCookies {
++  ler: (key: string) => string | null;
++  escrever: (cookie: string) => void;
++}
++export interface ArmazenamentoSimples {
++  getItem: (k: string) => string | null;
++  setItem: (k: string, v: string) => void;
++}
++
++/**
++ * Roda uma vez por aparelho: pega a sessão que estava no cookie de domínio inteiro,
++ * grava a versão "só deste site" e expira a antiga. Não derruba a sessão de ninguém.
++ * Devolve true se migrou algo.
++ */
++export function migrarCookieSessaoLegado(args: {
++  chaves: string[];
++  amb: AmbienteCookie;
++  cookies: JarraDeCookies;
++  flag: ArmazenamentoSimples;
++}): boolean {
++  const { chaves, amb, cookies, flag } = args;
++  try {
++    if (flag.getItem(FLAG_COOKIE_MIGRADO)) return false;
++  } catch {
++    return false;
++  }
++  let migrou = false;
++  for (const key of chaves) {
++    const valor = cookies.ler(key);
++    if (valor == null || valor === "") continue;
++    cookies.escrever(montarCookieEscrita(key, valor, { escopo: "app" }, amb));
++    cookies.escrever(montarCookieRemocao(key, "compartilhado", amb));
++    migrou = true;
++  }
++  try {
++    flag.setItem(FLAG_COOKIE_MIGRADO, "1");
++  } catch {
++    /* sem localStorage: tenta de novo na próxima visita, sem problema */
++  }
++  return migrou;
++}
+diff --git a/src/lib/supabase.ts b/src/lib/supabase.ts
+index 06cdd41..c7f05ab 100644
+--- a/src/lib/supabase.ts
++++ b/src/lib/supabase.ts
+@@ -1,5 +1,14 @@
+ import { createClient } from "@supabase/supabase-js";
+ 
++import {
++  COMPARTILHADO_MAX_AGE_SEGUNDOS,
++  SESSAO_MAX_AGE_SEGUNDOS,
++  migrarCookieSessaoLegado,
++  montarCookieEscrita,
++  montarCookieRemocao,
++  type EscopoCookie,
++} from "./session-cookie";
++
+ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+ const PROJECT_REF = SUPABASE_URL?.match(/^https:\/\/([^.]+)\./)?.[1] ?? "vexo";
+@@ -9,19 +18,8 @@ const FINANCE_AUTH_STORAGE_KEY = `sb-${PROJECT_REF}-financeiro-auth-token`;
+ const FINANCE_AUTH_PENDING_KEY = "vexo:foco-financeiro:auth-pending";
+ const SHARED_AUTH_BACKUP_KEY = "vexo:foco-financeiro:shared-auth-backup";
+ 
+-function getCookieDomainAttribute() {
+-  if (typeof window === "undefined") return "";
+-  const hostname = window.location.hostname;
+-  if (hostname === "localhost" || hostname === "127.0.0.1") return "";
+-  if (hostname.endsWith(".vexodev.com.br") || hostname === "vexodev.com.br") {
+-    return "domain=.vexodev.com.br; ";
+-  }
+-  return "";
+-}
+-
+-function getSecureAttribute() {
+-  if (typeof window === "undefined") return "secure";
+-  return window.location.protocol === "https:" ? "secure" : "";
++function ambiente() {
++  return { hostname: window.location.hostname, protocol: window.location.protocol };
+ }
+ 
+ function readCookie(key: string) {
+@@ -31,16 +29,15 @@ function readCookie(key: string) {
+   return match ? decodeURIComponent(match[1]) : null;
+ }
+ 
+-function writeCookie(key: string, value: string, maxAge = 31_536_000) {
++// Sessão do app: só deste site, 30 dias renovados a cada uso (ver session-cookie.ts).
++function writeCookie(key: string, value: string, maxAge = SESSAO_MAX_AGE_SEGUNDOS, escopo: EscopoCookie = "app") {
+   if (typeof document === "undefined") return;
+-  const secure = getSecureAttribute();
+-  document.cookie = `${key}=${encodeURIComponent(value)}; ${getCookieDomainAttribute()}path=/; max-age=${maxAge}; SameSite=Lax${secure ? `; ${secure}` : ""}`;
++  document.cookie = montarCookieEscrita(key, value, { maxAge, escopo }, ambiente());
+ }
+ 
+-function removeCookie(key: string) {
++function removeCookie(key: string, escopo: EscopoCookie = "app") {
+   if (typeof document === "undefined") return;
+-  const secure = getSecureAttribute();
+-  document.cookie = `${key}=; ${getCookieDomainAttribute()}path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${secure ? `; ${secure}` : ""}`;
++  document.cookie = montarCookieRemocao(key, escopo, ambiente());
+ }
+ 
+ function getSessionStorageItem(key: string) {
+@@ -57,7 +54,7 @@ function setSessionStorageItem(key: string, value: string) {
+   try {
+     window.sessionStorage.setItem(key, value);
+   } catch {
+-    writeCookie(key, value, 600);
++    writeCookie(key, value, 600, "app");
+   }
+ }
+ 
+@@ -80,6 +77,7 @@ const cookieStorage = {
+   },
+   removeItem: (key: string) => {
+     removeCookie(key);
++    removeCookie(key, "compartilhado"); // limpa também o cookie antigo de domínio inteiro
+   },
+ };
+ 
+@@ -101,9 +99,9 @@ export function completeFinanceAuthHandoff() {
+   }
+ 
+   if (previousSharedSession) {
+-    writeCookie(SHARED_AUTH_STORAGE_KEY, previousSharedSession);
++    writeCookie(SHARED_AUTH_STORAGE_KEY, previousSharedSession, COMPARTILHADO_MAX_AGE_SEGUNDOS, "compartilhado");
+   } else if (hasNewFinanceSession) {
+-    removeCookie(SHARED_AUTH_STORAGE_KEY);
++    removeCookie(SHARED_AUTH_STORAGE_KEY, "compartilhado");
+   }
+ 
+   removeSessionStorageItem(FINANCE_AUTH_PENDING_KEY);
+@@ -111,6 +109,19 @@ export function completeFinanceAuthHandoff() {
+   return hasNewFinanceSession;
+ }
+ 
++// Uma vez por aparelho: troca o cookie antigo (domínio inteiro, 1 ano) pelo novo (só este site).
++if (typeof window !== "undefined") {
++  migrarCookieSessaoLegado({
++    chaves: [FINANCE_AUTH_STORAGE_KEY, `${FINANCE_AUTH_STORAGE_KEY}-code-verifier`],
++    amb: ambiente(),
++    cookies: { ler: readCookie, escrever: (c) => void (document.cookie = c) },
++    flag: {
++      getItem: (k) => window.localStorage.getItem(k),
++      setItem: (k, v) => window.localStorage.setItem(k, v),
++    },
++  });
++}
++
+ export const supabase =
+   SUPABASE_URL && SUPABASE_ANON_KEY
+     ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+diff --git a/src/routeTree.gen.ts b/src/routeTree.gen.ts
+index 1009032..3280226 100644
+--- a/src/routeTree.gen.ts
++++ b/src/routeTree.gen.ts
+@@ -15,7 +15,6 @@ import { Route as AnoRouteImport } from './routes/ano'
+ import { Route as CalendarioRouteImport } from './routes/calendario'
+ import { Route as CartoesRouteImport } from './routes/cartoes'
+ import { Route as CategoriasRouteImport } from './routes/categorias'
+-import { Route as CoachRouteImport } from './routes/coach'
+ import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
+ import { Route as DividasRouteImport } from './routes/dividas'
+ import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
+@@ -68,11 +67,6 @@ const CategoriasRoute = CategoriasRouteImport.update({
+   path: '/categorias',
+   getParentRoute: () => rootRouteImport,
+ } as any)
+-const CoachRoute = CoachRouteImport.update({
+-  id: '/coach',
+-  path: '/coach',
+-  getParentRoute: () => rootRouteImport,
+-} as any)
+ const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
+   id: '/configuracoes',
+   path: '/configuracoes',
+@@ -190,7 +184,6 @@ export interface FileRoutesByFullPath {
+   '/calendario': typeof CalendarioRoute
+   '/cartoes': typeof CartoesRoute
+   '/categorias': typeof CategoriasRoute
+-  '/coach': typeof CoachRoute
+   '/configuracoes': typeof ConfiguracoesRoute
+   '/dividas': typeof DividasRoute
+   '/llms.txt': typeof LlmsDottxtRoute
+@@ -220,7 +213,6 @@ export interface FileRoutesByTo {
+   '/calendario': typeof CalendarioRoute
+   '/cartoes': typeof CartoesRoute
+   '/categorias': typeof CategoriasRoute
+-  '/coach': typeof CoachRoute
+   '/configuracoes': typeof ConfiguracoesRoute
+   '/dividas': typeof DividasRoute
+   '/llms.txt': typeof LlmsDottxtRoute
+@@ -251,7 +243,6 @@ export interface FileRoutesById {
+   '/calendario': typeof CalendarioRoute
+   '/cartoes': typeof CartoesRoute
+   '/categorias': typeof CategoriasRoute
+-  '/coach': typeof CoachRoute
+   '/configuracoes': typeof ConfiguracoesRoute
+   '/dividas': typeof DividasRoute
+   '/llms.txt': typeof LlmsDottxtRoute
+@@ -283,7 +274,6 @@ export interface FileRouteTypes {
+     | '/calendario'
+     | '/cartoes'
+     | '/categorias'
+-    | '/coach'
+     | '/configuracoes'
+     | '/dividas'
+     | '/llms.txt'
+@@ -313,7 +303,6 @@ export interface FileRouteTypes {
+     | '/calendario'
+     | '/cartoes'
+     | '/categorias'
+-    | '/coach'
+     | '/configuracoes'
+     | '/dividas'
+     | '/llms.txt'
+@@ -343,7 +332,6 @@ export interface FileRouteTypes {
+     | '/calendario'
+     | '/cartoes'
+     | '/categorias'
+-    | '/coach'
+     | '/configuracoes'
+     | '/dividas'
+     | '/llms.txt'
+@@ -374,7 +362,6 @@ export interface RootRouteChildren {
+   CalendarioRoute: typeof CalendarioRoute
+   CartoesRoute: typeof CartoesRoute
+   CategoriasRoute: typeof CategoriasRoute
+-  CoachRoute: typeof CoachRoute
+   ConfiguracoesRoute: typeof ConfiguracoesRoute
+   DividasRoute: typeof DividasRoute
+   LlmsDottxtRoute: typeof LlmsDottxtRoute
+@@ -436,13 +423,6 @@ declare module '@tanstack/react-router' {
+       preLoaderRoute: typeof CategoriasRouteImport
+       parentRoute: typeof rootRouteImport
+     }
+-    '/coach': {
+-      id: '/coach'
+-      path: '/coach'
+-      fullPath: '/coach'
+-      preLoaderRoute: typeof CoachRouteImport
+-      parentRoute: typeof rootRouteImport
+-    }
+     '/configuracoes': {
+       id: '/configuracoes'
+       path: '/configuracoes'
+@@ -650,7 +630,6 @@ const rootRouteChildren: RootRouteChildren = {
+   CalendarioRoute: CalendarioRoute,
+   CartoesRoute: CartoesRoute,
+   CategoriasRoute: CategoriasRoute,
+-  CoachRoute: CoachRoute,
+   ConfiguracoesRoute: ConfiguracoesRoute,
+   DividasRoute: DividasRoute,
+   LlmsDottxtRoute: LlmsDottxtRoute,
+diff --git a/src/routes/__root.tsx b/src/routes/__root.tsx
+index d01d04f..0d9e2ef 100644
+--- a/src/routes/__root.tsx
++++ b/src/routes/__root.tsx
+@@ -106,7 +106,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
+       {
+         property: "og:description",
+         content:
+-          "Controle financeiro pessoal com clareza: metas, dívidas, calendário de contas e coach IA.",
++          "Controle financeiro pessoal com clareza: metas, dívidas, calendário de contas e integração com o seu assistente.",
+       },
+       { property: "og:type", content: "website" },
+       { name: "twitter:card", content: "summary_large_image" },
+diff --git a/src/routes/ano.tsx b/src/routes/ano.tsx
+index ed60164..8430bd5 100644
+--- a/src/routes/ano.tsx
++++ b/src/routes/ano.tsx
+@@ -20,7 +20,7 @@ import {
+   XAxis,
+   YAxis,
+ } from "recharts";
+-import { ArrowRight, Settings, Sparkles, TrendingUp } from "lucide-react";
++import { ArrowRight, Settings, TrendingUp } from "lucide-react";
+ import { ProjecaoAnual } from "@/components/finance/ProjecaoAnual";
+ import { projetar12Meses } from "@/lib/finance/calculations";
+ import { categorySpending } from "@/lib/finance/category-spending";
+@@ -139,22 +139,6 @@ function DashboardPage() {
+         <ProjecaoAnual resultado={projetar12Meses(state)} />
+       </Section>
+ 
+-      <Section
+-        title="Quer uma leitura em texto desses números?"
+-        description="O Consultor IA já conhece seu ano inteiro — pergunta e ele te explica em linguagem simples."
+-        className="mt-6"
+-      >
+-        <Link
+-          to="/coach"
+-          className="group flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/[0.04] p-4 transition-colors hover:bg-primary/[0.07]"
+-        >
+-          <span className="flex items-center gap-2.5 text-sm font-medium text-foreground">
+-            <Sparkles className="size-4 text-primary" /> Abrir Consultor IA
+-          </span>
+-          <ArrowRight className="size-4 text-primary transition-transform group-hover:translate-x-0.5" />
+-        </Link>
+-      </Section>
+-
+       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-3">
+         <Section title="Entradas vs Saídas" description="Comparação mensal (valor real)." className="lg:col-span-2">
+           <div className="h-72 w-full">
+diff --git a/src/routes/coach.tsx b/src/routes/coach.tsx
+deleted file mode 100644
+index 0e4e0a8..0000000
+--- a/src/routes/coach.tsx
++++ /dev/null
+@@ -1,962 +0,0 @@
+-import { createFileRoute } from "@tanstack/react-router";
+-import { useEffect, useRef, useState } from "react";
+-import { useServerFn } from "@tanstack/react-start";
+-import { AppShell } from "@/components/layout/AppShell";
+-import { PageHeader } from "@/components/ui-extra/Section";
+-import { useFinance, monthSummary } from "@/lib/finance/store";
+-import { MONTHS, parcelaOf, type MonthKey, type CoachMemoria, type ItemDecisao } from "@/lib/finance/types";
+-import { coachMemoriaApi, itensDecisaoApi } from "@/lib/finance/api";
+-import { chatWithCoach, type AjusteOrcamento, type AjusteMeta, type AjusteDivida } from "@/lib/coach.functions";
+-import { Button } from "@/components/ui/button";
+-import { Textarea } from "@/components/ui/textarea";
+-import {
+-  Sparkles,
+-  Send,
+-  Loader2,
+-  RefreshCw,
+-  Bot,
+-  User as UserIcon,
+-  Trash2,
+-  TrendingDown,
+-  Snowflake,
+-  PiggyBank,
+-  HelpCircle,
+-  Wand2,
+-  Check,
+-  CheckCircle2,
+-  Brain,
+-  X,
+-  Target,
+-} from "lucide-react";
+-import { cn } from "@/lib/utils";
+-import { formatBRL } from "@/lib/finance/format";
+-import { toast } from "sonner";
+-
+-export const Route = createFileRoute("/coach")({
+-  head: () => ({
+-    meta: [
+-      { property: "og:title", content: "Consultor IA · FocoFinanceiro" },
+-      { property: "og:description", content: "Converse sobre seu orçamento, dívidas e metas com seu consultor financeiro." },
+-      { property: "og:type", content: "website" },
+-      { name: "twitter:card", content: "summary_large_image" },
+-      { title: "Consultor IA · FocoFinanceiro" },
+-      {
+-        name: "description",
+-        content:
+-          "Converse com seu consultor financeiro pessoal: ele acompanha seus gastos, dívidas e metas e ajuda a organizar sua vida financeira.",
+-      },
+-    ],
+-  }),
+-  component: CoachPage,
+-});
+-
+-const STORAGE_KEY = "focofinanceiro:coach:messages:v1";
+-const MAX_HISTORY = 20; // mensagens enviadas pro modelo
+-
+-interface Msg {
+-  id: string;
+-  role: "user" | "assistant";
+-  content: string;
+-  createdAt: number;
+-  /** Ajustes de orçamento propostos pela IA nessa mensagem (se houver). */
+-  ajustes?: AjusteOrcamento[];
+-  /** true depois que o usuário confirma e os ajustes são gravados. */
+-  ajustesAplicados?: boolean;
+-  /** Metas propostas (criar ou ajustar) pela IA nessa mensagem. */
+-  ajustesMetas?: AjusteMeta[];
+-  metasAplicadas?: boolean;
+-  /** Ajustes de plano de dívida propostos pela IA nessa mensagem. */
+-  ajustesDividas?: AjusteDivida[];
+-  dividasAplicadas?: boolean;
+-}
+-
+-function loadMessages(): Msg[] {
+-  if (typeof window === "undefined") return [];
+-  try {
+-    const raw = window.localStorage.getItem(STORAGE_KEY);
+-    if (!raw) return [];
+-    return JSON.parse(raw) as Msg[];
+-  } catch {
+-    return [];
+-  }
+-}
+-
+-function saveMessages(msgs: Msg[]) {
+-  try {
+-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(msgs.slice(-50)));
+-  } catch {
+-    /* ignore */
+-  }
+-}
+-
+-const SUGESTOES: { icon: typeof TrendingDown; label: string; prompt: string }[] = [
+-  {
+-    icon: TrendingDown,
+-    label: "Onde gasto demais?",
+-    prompt: "Olha meus gastos do mês — onde você acha que estou gastando demais e o que dá pra cortar primeiro?",
+-  },
+-  {
+-    icon: Snowflake,
+-    label: "Como saio da dívida?",
+-    prompt: "Quero sair das minhas dívidas. Olhando o que tenho hoje, qual eu devo atacar primeiro e como?",
+-  },
+-  {
+-    icon: PiggyBank,
+-    label: "Posso me dar um luxo?",
+-    prompt: "Tô pensando em gastar uns R$ 300 com algo que quero. Posso, ou seria furada esse mês?",
+-  },
+-  {
+-    icon: HelpCircle,
+-    label: "Me explica meu mês",
+-    prompt: "Faz um resumo rápido do meu mês atual em linguagem simples — tá indo bem ou mal, e por quê?",
+-  },
+-];
+-
+-function CoachPage() {
+-  const { state, ensureCategoria, setEstimado, addGoal, updateGoal, updateSnowball } = useFinance();
+-  const chat = useServerFn(chatWithCoach);
+-  const [messages, setMessages] = useState<Msg[]>([]);
+-  const [input, setInput] = useState("");
+-  const [loading, setLoading] = useState(false);
+-  const [memorias, setMemorias] = useState<CoachMemoria[]>([]);
+-  const [itensDecisao, setItensDecisao] = useState<ItemDecisao[]>([]);
+-  const scrollRef = useRef<HTMLDivElement>(null);
+-  const mesAtual: MonthKey = MONTHS[new Date().getMonth()].key;
+-
+-  useEffect(() => {
+-    setMessages(loadMessages());
+-    coachMemoriaApi.listar().then(setMemorias);
+-    itensDecisaoApi.listar().then((data) => setItensDecisao(data.filter((i) => !i.resolvido)));
+-  }, []);
+-
+-  /**
+-   * Compara um fato novo com o que já está guardado. Se for essencialmente a
+-   * mesma coisa (a IA descreveu de novo algo que já sabia), reforçamos a
+-   * confiança em vez de duplicar a memória — é isso que a faz "aprender" ao
+-   * invés de só acumular texto repetido.
+-   */
+-  const encontrarMemoriaParecida = (conteudo: string) => {
+-    const norm = (s: string) => s.toLowerCase().trim();
+-    const alvo = norm(conteudo);
+-    return memorias.find((m) => {
+-      const existente = norm(m.conteudo);
+-      return existente === alvo || existente.includes(alvo) || alvo.includes(existente);
+-    });
+-  };
+-
+-  /** Grava as memórias novas propostas pelo Coach após uma resposta. Roda em
+-   * segundo plano — nunca deve travar ou quebrar a conversa. */
+-  const salvarMemoriasNovas = async (
+-    novas: { categoria: string; conteudo: string; peso: number }[],
+-  ) => {
+-    if (novas.length === 0) return;
+-    let houveFatoNovo = false;
+-    for (const n of novas) {
+-      const parecida = encontrarMemoriaParecida(n.conteudo);
+-      try {
+-        if (parecida) {
+-          await coachMemoriaApi.reforcar(parecida.id, parecida.peso, parecida.vezesReforcado);
+-        } else {
+-          await coachMemoriaApi.inserir(n);
+-          houveFatoNovo = true;
+-        }
+-      } catch (e) {
+-        console.error("[coach] salvarMemoriasNovas", e);
+-      }
+-    }
+-    const atualizadas = await coachMemoriaApi.listar();
+-    setMemorias(atualizadas);
+-    if (houveFatoNovo) {
+-      toast.success("🧠 Aprendi algo novo sobre você", {
+-        description: "Vou usar isso pra deixar os próximos conselhos mais certeiros.",
+-      });
+-    }
+-  };
+-
+-  useEffect(() => {
+-    saveMessages(messages);
+-    // scroll to bottom
+-    if (scrollRef.current) {
+-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+-    }
+-  }, [messages]);
+-
+-  const buildContexto = () => {
+-    const summary = monthSummary(state, mesAtual);
+-    const md = state.meses[mesAtual];
+-    const mesLabel = MONTHS.find((m) => m.key === mesAtual)?.label ?? mesAtual;
+-
+-    const catTotals = new Map<string, number>();
+-    for (const t of md.transactions) {
+-      if (t.tipo === "saida") {
+-        catTotals.set(t.categoriaId, (catTotals.get(t.categoriaId) || 0) + t.valor);
+-      }
+-    }
+-    const topGastos = Array.from(catTotals.entries())
+-      .map(([id, valor]) => ({
+-        nome: state.categorias.find((c) => c.id === id)?.nome ?? "—",
+-        valor,
+-      }))
+-      .sort((a, b) => b.valor - a.valor)
+-      .slice(0, 6);
+-
+-    const essIds = new Set(
+-      state.categorias.filter((c) => c.grupo === "essencial").map((c) => c.id),
+-    );
+-    const naoEssIds = new Set(
+-      state.categorias.filter((c) => c.grupo === "nao_essencial").map((c) => c.id),
+-    );
+-    let essencialReal = 0;
+-    let naoEssencialReal = 0;
+-    for (const t of md.transactions) {
+-      if (t.tipo !== "saida") continue;
+-      if (essIds.has(t.categoriaId)) essencialReal += t.valor;
+-      else if (naoEssIds.has(t.categoriaId)) naoEssencialReal += t.valor;
+-    }
+-
+-    const idx = MONTHS.findIndex((m) => m.key === mesAtual);
+-    const historico = MONTHS.slice(0, idx + 1).map((m) => {
+-      const s = monthSummary(state, m.key);
+-      return {
+-        mes: m.short,
+-        entrada: s.entradaReal,
+-        saida: s.saidaRealTotal,
+-        saldo: s.saldoReal,
+-      };
+-    });
+-
+-    return {
+-      mesAtual: mesLabel,
+-      ano: state.ano,
+-      entradaReal: summary.entradaReal,
+-      saidaReal: summary.saidaRealTotal,
+-      saldoReal: summary.saldoReal,
+-      saidaEstimada: summary.saidaEstimadaTotal,
+-      essencialReal,
+-      naoEssencialReal,
+-      topGastos,
+-      dividas: state.snowball
+-        .filter((d) => d.valorAtual > 0)
+-        .sort((a, b) => a.valorAtual - b.valorAtual)
+-        .slice(0, 10)
+-        .map((d) => ({ nome: d.nome, valorAtual: d.valorAtual, minMensal: parcelaOf(d) })),
+-      metas: state.metas.slice(0, 8).map((g) => ({
+-        nome: g.nome,
+-        alvo: g.alvo,
+-        guardado: g.guardado,
+-      })),
+-      historico,
+-      categoriasDisponiveis: state.categorias
+-        .filter((c) => c.grupo === "entrada" || c.grupo === "essencial" || c.grupo === "nao_essencial")
+-        .slice(0, 200)
+-        .map((c) => ({
+-          nome: c.nome,
+-          grupo: c.grupo,
+-        })),
+-      orcamentoAtual: [
+-        ...md.entradas.map((r) => ({ bucket: "entrada" as const, r })),
+-        ...md.essenciais.map((r) => ({ bucket: "essencial" as const, r })),
+-        ...md.naoEssenciais.map((r) => ({ bucket: "nao_essencial" as const, r })),
+-      ]
+-        .slice(0, 150)
+-        .map(({ bucket, r }) => ({
+-          categoria: state.categorias.find((c) => c.id === r.categoriaId)?.nome ?? "—",
+-          grupo: bucket,
+-          estimado: r.estimado,
+-        })),
+-      itensDecisao: itensDecisao.slice(0, 20).map((i) => ({
+-        titulo: i.titulo,
+-        tipo: i.tipo,
+-        custoEstimado: i.custoEstimado,
+-        riscoDeAdiar: i.riscoDeAdiar,
+-      })),
+-    };
+-  };
+-
+-  const send = async (overridePrompt?: string) => {
+-    const text = (overridePrompt ?? input).trim();
+-    if (!text || loading) return;
+-
+-    const userMsg: Msg = {
+-      id: Math.random().toString(36).slice(2),
+-      role: "user",
+-      content: text,
+-      createdAt: Date.now(),
+-    };
+-    const nextMsgs = [...messages, userMsg];
+-    setMessages(nextMsgs);
+-    setInput("");
+-    setLoading(true);
+-
+-    try {
+-      const historyForAI = nextMsgs.slice(-MAX_HISTORY).map((m) => ({
+-        role: m.role,
+-        content: m.content,
+-      }));
+-      const res = await chat({
+-        data: {
+-          messages: historyForAI,
+-          contexto: buildContexto(),
+-          memorias: memorias.map((m) => ({
+-            id: m.id,
+-            categoria: m.categoria,
+-            conteudo: m.conteudo,
+-            peso: m.peso,
+-          })),
+-        },
+-      });
+-      const assistant: Msg = {
+-        id: Math.random().toString(36).slice(2),
+-        role: "assistant",
+-        content: res.resposta || "(sem resposta)",
+-        ajustes: res.ajustesOrcamento?.length ? res.ajustesOrcamento : undefined,
+-        ajustesMetas: res.ajustesMetas?.length ? res.ajustesMetas : undefined,
+-        ajustesDividas: res.ajustesDividas?.length ? res.ajustesDividas : undefined,
+-        createdAt: Date.now(),
+-      };
+-      setMessages((prev) => [...prev, assistant]);
+-      // Não bloqueia a resposta na tela — grava a memória em segundo plano.
+-      void salvarMemoriasNovas(res.memoriasNovas ?? []);
+-    } catch (e) {
+-      const err = e instanceof Error ? e.message : "Erro inesperado.";
+-      toast.error("O Coach não conseguiu responder", { description: err });
+-      setMessages((prev) => [
+-        ...prev,
+-        {
+-          id: Math.random().toString(36).slice(2),
+-          role: "assistant",
+-          content: `⚠️ Não consegui responder agora: ${err}`,
+-          createdAt: Date.now(),
+-        },
+-      ]);
+-    } finally {
+-      setLoading(false);
+-    }
+-  };
+-
+-  const clearChat = () => {
+-    if (!confirm("Apagar todo o histórico da conversa?")) return;
+-    setMessages([]);
+-    window.localStorage.removeItem(STORAGE_KEY);
+-    toast.success("Conversa limpa");
+-  };
+-
+-  /**
+-   * Grava os ajustes de orçamento que a IA propôs — só roda quando o
+-   * usuário clica em "Aplicar" no cartão, nunca sozinho.
+-   */
+-  const aplicarAjustes = (msgId: string, ajustes: AjusteOrcamento[]) => {
+-    for (const a of ajustes) {
+-      const bucket = a.grupo === "entrada" ? "entradas" : a.grupo === "essencial" ? "essenciais" : "naoEssenciais";
+-      const catId = ensureCategoria(a.categoria, a.grupo);
+-      setEstimado(mesAtual, bucket, catId, a.valorSugerido);
+-    }
+-    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, ajustesAplicados: true } : m)));
+-    toast.success(
+-      `${ajustes.length} ${ajustes.length === 1 ? "estimativa atualizada" : "estimativas atualizadas"} no orçamento do mês.`,
+-    );
+-  };
+-
+-  /** hoje + N meses, no formato YYYY-MM-DD (mesmo formato usado em Goal.prazo). */
+-  const prazoEmMeses = (n: number) => {
+-    const d = new Date();
+-    d.setMonth(d.getMonth() + n);
+-    return d.toISOString().slice(0, 10);
+-  };
+-
+-  /**
+-   * Grava as metas propostas: se já existe uma meta com esse nome, ajusta;
+-   * senão, cria. Só roda quando o usuário confirma no cartão.
+-   */
+-  const aplicarAjustesMetas = (msgId: string, ajustes: AjusteMeta[]) => {
+-    for (const a of ajustes) {
+-      const existente = state.metas.find((m) => m.nome.toLowerCase() === a.nome.toLowerCase());
+-      const prazo = a.prazoMeses ? prazoEmMeses(a.prazoMeses) : existente?.prazo;
+-      if (existente) {
+-        updateGoal(existente.id, {
+-          ...(a.alvo !== undefined ? { alvo: a.alvo } : {}),
+-          ...(a.contribuicaoMensal !== undefined ? { contribuicaoMensal: a.contribuicaoMensal } : {}),
+-          ...(prazo ? { prazo } : {}),
+-        });
+-      } else {
+-        addGoal({
+-          nome: a.nome,
+-          alvo: a.alvo ?? 0,
+-          guardado: 0,
+-          prazo,
+-          contribuicaoMensal: a.contribuicaoMensal,
+-        });
+-      }
+-    }
+-    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, metasAplicadas: true } : m)));
+-    toast.success(`${ajustes.length} ${ajustes.length === 1 ? "meta atualizada" : "metas atualizadas"}.`);
+-  };
+-
+-  /**
+-   * Ajusta o plano (parcela/prazo) de dívidas que já existem no Bola de Neve.
+-   * O Coach nunca cria dívida nova sozinho — só ajusta o plano de pagamento.
+-   */
+-  const aplicarAjustesDividas = (msgId: string, ajustes: AjusteDivida[]) => {
+-    let aplicadas = 0;
+-    for (const a of ajustes) {
+-      const existente = state.snowball.find((d) => d.nome.toLowerCase() === a.nome.toLowerCase());
+-      if (!existente) continue;
+-      const patch: { minMensal?: number; prazoMeses?: number } = {};
+-      if (a.minMensalSugerido !== undefined) patch.minMensal = a.minMensalSugerido;
+-      if (a.prazoMesesSugerido !== undefined) patch.prazoMeses = a.prazoMesesSugerido;
+-      if (Object.keys(patch).length === 0) continue;
+-      updateSnowball(existente.id, patch);
+-      aplicadas++;
+-    }
+-    setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, dividasAplicadas: true } : m)));
+-    toast.success(
+-      aplicadas > 0
+-        ? `Plano atualizado em ${aplicadas} ${aplicadas === 1 ? "dívida" : "dívidas"}.`
+-        : "Nenhuma dívida com esse nome foi encontrada pra atualizar.",
+-    );
+-  };
+-
+-  return (
+-    <AppShell>
+-      <PageHeader
+-        eyebrow="IA · seu lado"
+-        title="Consultor IA"
+-        description="Converse à vontade sobre sua vida financeira. Mudanças no orçamento só valem se você confirmar — mas o Coach vai lembrando o que aprende sobre você a cada conversa."
+-        action={
+-          messages.length > 0 && (
+-            <Button variant="outline" size="sm" onClick={clearChat} className="gap-1.5">
+-              <Trash2 className="size-3.5" /> Limpar conversa
+-            </Button>
+-          )
+-        }
+-      />
+-
+-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_280px]">
+-        {/* Chat */}
+-        <div className="flex h-[calc(100vh-220px)] min-h-[520px] flex-col overflow-hidden rounded-xl border border-border bg-card">
+-          {/* Mensagens */}
+-          <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-5">
+-            {messages.length === 0 ? (
+-              <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+-                <div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/20">
+-                  <Sparkles className="size-6" />
+-                </div>
+-                <div>
+-                  <h3 className="font-display text-lg font-semibold tracking-tight">
+-                    Oi! Sou seu Coach financeiro.
+-                  </h3>
+-                  <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+-                    Pergunta o que quiser sobre seu dinheiro. Eu já olhei seus gastos, dívidas e
+-                    metas. Vamos com calma, sem julgamento.
+-                  </p>
+-                </div>
+-                <div className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
+-                  {SUGESTOES.map((s) => {
+-                    const Icon = s.icon;
+-                    return (
+-                      <button
+-                        key={s.label}
+-                        onClick={() => send(s.prompt)}
+-                        className="group flex items-start gap-2.5 rounded-lg border border-border bg-background p-3 text-left text-sm transition-all hover:border-primary/40 hover:bg-primary/[0.03]"
+-                      >
+-                        <div className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+-                          <Icon className="size-3.5" />
+-                        </div>
+-                        <span className="font-medium text-foreground/90 group-hover:text-foreground">
+-                          {s.label}
+-                        </span>
+-                      </button>
+-                    );
+-                  })}
+-                </div>
+-              </div>
+-            ) : (
+-              messages.map((m) => (
+-                <Bubble
+-                  key={m.id}
+-                  msg={m}
+-                  onAplicarAjustes={aplicarAjustes}
+-                  onAplicarMetas={aplicarAjustesMetas}
+-                  onAplicarDividas={aplicarAjustesDividas}
+-                />
+-              ))
+-            )}
+-            {loading && (
+-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+-                <div className="grid size-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+-                  <Bot className="size-3.5" />
+-                </div>
+-                <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm bg-surface px-4 py-2.5">
+-                  <Dot delay={0} />
+-                  <Dot delay={150} />
+-                  <Dot delay={300} />
+-                </div>
+-              </div>
+-            )}
+-          </div>
+-
+-          {/* Composer */}
+-          <div className="border-t border-border bg-background/60 p-3 backdrop-blur">
+-            <div className="flex items-end gap-2">
+-              <Textarea
+-                value={input}
+-                onChange={(e) => setInput(e.target.value)}
+-                onKeyDown={(e) => {
+-                  if (e.key === "Enter" && !e.shiftKey) {
+-                    e.preventDefault();
+-                    send();
+-                  }
+-                }}
+-                placeholder="Pergunta qualquer coisa sobre seu dinheiro… (Enter envia, Shift+Enter quebra linha)"
+-                rows={2}
+-                className="resize-none text-sm"
+-                disabled={loading}
+-              />
+-              <Button
+-                onClick={() => send()}
+-                disabled={loading || !input.trim()}
+-                size="icon"
+-                className="size-10 shrink-0"
+-                aria-label="Enviar"
+-              >
+-                {loading ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+-              </Button>
+-            </div>
+-            <div className="mt-1.5 px-1 text-[10px] text-muted-foreground">
+-              O Coach usa seus números atuais a cada mensagem · pode propor ajustes de orçamento,
+-              mas nada é gravado sem sua confirmação · respostas geradas por IA podem ter erros
+-            </div>
+-          </div>
+-        </div>
+-
+-        {/* Sidebar dicas */}
+-        <aside className="hidden lg:block">
+-          <div className="sticky top-6 space-y-3">
+-            <div className="rounded-xl border border-border bg-card p-4">
+-              <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">
+-                <Sparkles className="size-3" /> Sugestões
+-              </div>
+-              <div className="space-y-1.5">
+-                {SUGESTOES.map((s) => {
+-                  const Icon = s.icon;
+-                  return (
+-                    <button
+-                      key={s.label}
+-                      onClick={() => send(s.prompt)}
+-                      disabled={loading}
+-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/85 transition-colors hover:bg-surface hover:text-foreground disabled:opacity-50"
+-                    >
+-                      <Icon className="size-3.5 shrink-0 text-primary" />
+-                      {s.label}
+-                    </button>
+-                  );
+-                })}
+-              </div>
+-            </div>
+-
+-            <div className="rounded-xl border border-dashed border-border bg-surface/60 p-4 text-xs text-muted-foreground">
+-              <div className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-foreground/70">
+-                <RefreshCw className="size-3" /> Como funciona
+-              </div>
+-              <p className="leading-relaxed">
+-                Toda mensagem o Coach recebe um resumo atualizado das suas finanças (mês atual, orçamento,
+-                dívidas e metas). Quando fizer sentido, ele propõe ajustar seu orçamento, suas metas ou o
+-                plano de uma dívida — você revisa em cartões abaixo da resposta e só é gravado no que você
+-                clicar "Aplicar".
+-              </p>
+-            </div>
+-
+-            {memorias.length > 0 && (
+-              <div className="rounded-xl border border-border bg-card p-4">
+-                <div className="mb-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">
+-                  <Brain className="size-3" /> O que o Coach já sabe
+-                </div>
+-                <div className="space-y-1.5">
+-                  {memorias.slice(0, 8).map((m) => (
+-                    <div
+-                      key={m.id}
+-                      className="group flex items-start justify-between gap-2 rounded-md px-2 py-1.5 text-xs text-foreground/80 hover:bg-surface"
+-                    >
+-                      <span className="leading-relaxed">{m.conteudo}</span>
+-                      <button
+-                        onClick={async () => {
+-                          await coachMemoriaApi.remover(m.id);
+-                          setMemorias((prev) => prev.filter((x) => x.id !== m.id));
+-                        }}
+-                        className="mt-0.5 shrink-0 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+-                        title="Esquecer isso"
+-                      >
+-                        <X className="size-3" />
+-                      </button>
+-                    </div>
+-                  ))}
+-                </div>
+-                {memorias.length > 8 && (
+-                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+-                    +{memorias.length - 8} outra{memorias.length - 8 > 1 ? "s" : ""} lembrança{memorias.length - 8 > 1 ? "s" : ""}
+-                  </p>
+-                )}
+-              </div>
+-            )}
+-          </div>
+-        </aside>
+-      </div>
+-    </AppShell>
+-  );
+-}
+-
+-function Bubble({
+-  msg,
+-  onAplicarAjustes,
+-  onAplicarMetas,
+-  onAplicarDividas,
+-}: {
+-  msg: Msg;
+-  onAplicarAjustes: (msgId: string, ajustes: AjusteOrcamento[]) => void;
+-  onAplicarMetas: (msgId: string, ajustes: AjusteMeta[]) => void;
+-  onAplicarDividas: (msgId: string, ajustes: AjusteDivida[]) => void;
+-}) {
+-  const isUser = msg.role === "user";
+-  return (
+-    <div className={cn("flex gap-2.5", isUser ? "flex-row-reverse" : "flex-row")}>
+-      <div
+-        className={cn(
+-          "grid size-7 shrink-0 place-items-center rounded-full",
+-          isUser ? "bg-foreground text-background" : "bg-primary/10 text-primary",
+-        )}
+-      >
+-        {isUser ? <UserIcon className="size-3.5" /> : <Bot className="size-3.5" />}
+-      </div>
+-      <div className="max-w-[80%] space-y-2">
+-        <div
+-          className={cn(
+-            "whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+-            isUser
+-              ? "rounded-tr-sm bg-primary text-primary-foreground"
+-              : "rounded-tl-sm bg-surface text-foreground",
+-          )}
+-        >
+-          {renderInline(msg.content)}
+-        </div>
+-        {msg.ajustes && msg.ajustes.length > 0 && (
+-          <AjustesCard msg={msg} onAplicar={onAplicarAjustes} />
+-        )}
+-        {msg.ajustesMetas && msg.ajustesMetas.length > 0 && (
+-          <MetasCard msg={msg} onAplicar={onAplicarMetas} />
+-        )}
+-        {msg.ajustesDividas && msg.ajustesDividas.length > 0 && (
+-          <DividasCard msg={msg} onAplicar={onAplicarDividas} />
+-        )}
+-      </div>
+-    </div>
+-  );
+-}
+-
+-const GRUPO_LABEL: Record<AjusteOrcamento["grupo"], string> = {
+-  entrada: "entrada",
+-  essencial: "essencial",
+-  nao_essencial: "não essencial",
+-};
+-
+-/** Cartão de ajustes de orçamento propostos pelo Coach — revisar e confirmar antes de gravar. */
+-function AjustesCard({
+-  msg,
+-  onAplicar,
+-}: {
+-  msg: Msg;
+-  onAplicar: (msgId: string, ajustes: AjusteOrcamento[]) => void;
+-}) {
+-  const ajustes = msg.ajustes ?? [];
+-  const [ignorados, setIgnorados] = useState<Set<number>>(new Set());
+-
+-  const toggle = (i: number) =>
+-    setIgnorados((prev) => {
+-      const next = new Set(prev);
+-      if (next.has(i)) next.delete(i);
+-      else next.add(i);
+-      return next;
+-    });
+-
+-  const selecionados = ajustes.filter((_, i) => !ignorados.has(i));
+-
+-  return (
+-    <div className="w-full rounded-lg border border-primary/30 bg-primary/[0.04] p-3">
+-      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
+-        <Wand2 className="size-3" /> Ajustes de orçamento propostos
+-      </div>
+-      <ul className="space-y-1.5">
+-        {ajustes.map((a, i) => {
+-          const off = ignorados.has(i);
+-          return (
+-            <li key={i} className={cn("flex items-start gap-2 text-sm", off && "opacity-40")}>
+-              {!msg.ajustesAplicados && (
+-                <button
+-                  type="button"
+-                  onClick={() => toggle(i)}
+-                  aria-label={off ? "Incluir ajuste" : "Remover ajuste"}
+-                  className={cn(
+-                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+-                    off ? "border-border" : "border-primary bg-primary text-primary-foreground",
+-                  )}
+-                >
+-                  {!off && <Check className="size-3" />}
+-                </button>
+-              )}
+-              <div className="min-w-0 flex-1">
+-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+-                  <span className="font-medium">{a.categoria}</span>
+-                  <span className="font-mono text-xs">
+-                    {formatBRL(a.valorAtual)} <span className="text-muted-foreground">→</span>{" "}
+-                    <strong>{formatBRL(a.valorSugerido)}</strong>
+-                  </span>
+-                </div>
+-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+-                  <span className="rounded-full bg-muted px-1.5 py-0.5 uppercase tracking-wide">
+-                    {GRUPO_LABEL[a.grupo]}
+-                  </span>
+-                  {a.motivo && <span className="truncate">{a.motivo}</span>}
+-                </div>
+-              </div>
+-            </li>
+-          );
+-        })}
+-      </ul>
+-      <div className="mt-2.5 flex justify-end">
+-        {msg.ajustesAplicados ? (
+-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-success)]">
+-            <CheckCircle2 className="size-3.5" /> Aplicado no orçamento
+-          </span>
+-        ) : (
+-          <Button
+-            size="sm"
+-            className="h-7 gap-1.5 text-xs"
+-            disabled={selecionados.length === 0}
+-            onClick={() => onAplicar(msg.id, selecionados)}
+-          >
+-            <Wand2 className="size-3.5" />
+-            Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
+-          </Button>
+-        )}
+-      </div>
+-    </div>
+-  );
+-}
+-
+-/** Cartão de metas propostas (criar ou ajustar) pelo Coach — revisar e confirmar antes de gravar. */
+-function MetasCard({
+-  msg,
+-  onAplicar,
+-}: {
+-  msg: Msg;
+-  onAplicar: (msgId: string, ajustes: AjusteMeta[]) => void;
+-}) {
+-  const ajustes = msg.ajustesMetas ?? [];
+-  const [ignorados, setIgnorados] = useState<Set<number>>(new Set());
+-
+-  const toggle = (i: number) =>
+-    setIgnorados((prev) => {
+-      const next = new Set(prev);
+-      if (next.has(i)) next.delete(i);
+-      else next.add(i);
+-      return next;
+-    });
+-
+-  const selecionados = ajustes.filter((_, i) => !ignorados.has(i));
+-
+-  return (
+-    <div className="w-full rounded-lg border border-primary/30 bg-primary/[0.04] p-3">
+-      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
+-        <Target className="size-3" /> Metas propostas
+-      </div>
+-      <ul className="space-y-1.5">
+-        {ajustes.map((a, i) => {
+-          const off = ignorados.has(i);
+-          return (
+-            <li key={i} className={cn("flex items-start gap-2 text-sm", off && "opacity-40")}>
+-              {!msg.metasAplicadas && (
+-                <button
+-                  type="button"
+-                  onClick={() => toggle(i)}
+-                  aria-label={off ? "Incluir meta" : "Remover meta"}
+-                  className={cn(
+-                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+-                    off ? "border-border" : "border-primary bg-primary text-primary-foreground",
+-                  )}
+-                >
+-                  {!off && <Check className="size-3" />}
+-                </button>
+-              )}
+-              <div className="min-w-0 flex-1">
+-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+-                  <span className="font-medium">{a.nome}</span>
+-                  {a.alvo !== undefined && (
+-                    <span className="font-mono text-xs">
+-                      meta <strong>{formatBRL(a.alvo)}</strong>
+-                    </span>
+-                  )}
+-                </div>
+-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+-                  {a.contribuicaoMensal !== undefined && (
+-                    <span className="rounded-full bg-muted px-1.5 py-0.5">
+-                      {formatBRL(a.contribuicaoMensal)}/mês
+-                    </span>
+-                  )}
+-                  {a.prazoMeses !== undefined && (
+-                    <span className="rounded-full bg-muted px-1.5 py-0.5">em {a.prazoMeses} meses</span>
+-                  )}
+-                  {a.motivo && <span className="truncate">{a.motivo}</span>}
+-                </div>
+-              </div>
+-            </li>
+-          );
+-        })}
+-      </ul>
+-      <div className="mt-2.5 flex justify-end">
+-        {msg.metasAplicadas ? (
+-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-success)]">
+-            <CheckCircle2 className="size-3.5" /> Aplicado nas metas
+-          </span>
+-        ) : (
+-          <Button
+-            size="sm"
+-            className="h-7 gap-1.5 text-xs"
+-            disabled={selecionados.length === 0}
+-            onClick={() => onAplicar(msg.id, selecionados)}
+-          >
+-            <Target className="size-3.5" />
+-            Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
+-          </Button>
+-        )}
+-      </div>
+-    </div>
+-  );
+-}
+-
+-/** Cartão de ajuste de plano de dívida (bola de neve) proposto pelo Coach. */
+-function DividasCard({
+-  msg,
+-  onAplicar,
+-}: {
+-  msg: Msg;
+-  onAplicar: (msgId: string, ajustes: AjusteDivida[]) => void;
+-}) {
+-  const ajustes = msg.ajustesDividas ?? [];
+-  const [ignorados, setIgnorados] = useState<Set<number>>(new Set());
+-
+-  const toggle = (i: number) =>
+-    setIgnorados((prev) => {
+-      const next = new Set(prev);
+-      if (next.has(i)) next.delete(i);
+-      else next.add(i);
+-      return next;
+-    });
+-
+-  const selecionados = ajustes.filter((_, i) => !ignorados.has(i));
+-
+-  return (
+-    <div className="w-full rounded-lg border border-primary/30 bg-primary/[0.04] p-3">
+-      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary">
+-        <Snowflake className="size-3" /> Plano de dívida proposto
+-      </div>
+-      <ul className="space-y-1.5">
+-        {ajustes.map((a, i) => {
+-          const off = ignorados.has(i);
+-          return (
+-            <li key={i} className={cn("flex items-start gap-2 text-sm", off && "opacity-40")}>
+-              {!msg.dividasAplicadas && (
+-                <button
+-                  type="button"
+-                  onClick={() => toggle(i)}
+-                  aria-label={off ? "Incluir ajuste" : "Remover ajuste"}
+-                  className={cn(
+-                    "mt-0.5 grid size-4 shrink-0 place-items-center rounded border transition-colors",
+-                    off ? "border-border" : "border-primary bg-primary text-primary-foreground",
+-                  )}
+-                >
+-                  {!off && <Check className="size-3" />}
+-                </button>
+-              )}
+-              <div className="min-w-0 flex-1">
+-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+-                  <span className="font-medium">{a.nome}</span>
+-                  {a.minMensalSugerido !== undefined && (
+-                    <span className="font-mono text-xs">
+-                      parcela <strong>{formatBRL(a.minMensalSugerido)}</strong>/mês
+-                    </span>
+-                  )}
+-                </div>
+-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+-                  {a.prazoMesesSugerido !== undefined && (
+-                    <span className="rounded-full bg-muted px-1.5 py-0.5">
+-                      quita em {a.prazoMesesSugerido} meses
+-                    </span>
+-                  )}
+-                  {a.motivo && <span className="truncate">{a.motivo}</span>}
+-                </div>
+-              </div>
+-            </li>
+-          );
+-        })}
+-      </ul>
+-      <div className="mt-2.5 flex justify-end">
+-        {msg.dividasAplicadas ? (
+-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[color:var(--color-success)]">
+-            <CheckCircle2 className="size-3.5" /> Plano atualizado
+-          </span>
+-        ) : (
+-          <Button
+-            size="sm"
+-            className="h-7 gap-1.5 text-xs"
+-            disabled={selecionados.length === 0}
+-            onClick={() => onAplicar(msg.id, selecionados)}
+-          >
+-            <Snowflake className="size-3.5" />
+-            Aplicar {selecionados.length > 0 ? `(${selecionados.length})` : ""}
+-          </Button>
+-        )}
+-      </div>
+-    </div>
+-  );
+-}
+-
+-/** Renderiza markdown muito leve: **bold** + bullets de linha. */
+-function renderInline(text: string) {
+-  const lines = text.split("\n");
+-  return (
+-    <>
+-      {lines.map((raw, i) => {
+-        const isBullet = /^\s*[-*•]\s+/.test(raw);
+-        const line = raw.replace(/^\s*[-*•]\s+/, "");
+-        const parts = line.split(/(\*\*[^*]+\*\*)/g).map((p, j) => {
+-          if (/^\*\*[^*]+\*\*$/.test(p)) {
+-            return (
+-              <strong key={j} className="font-semibold">
+-                {p.slice(2, -2)}
+-              </strong>
+-            );
+-          }
+-          return <span key={j}>{p}</span>;
+-        });
+-        if (isBullet) {
+-          return (
+-            <div key={i} className="flex gap-2">
+-              <span className="mt-2 size-1 shrink-0 rounded-full bg-current opacity-60" />
+-              <span>{parts}</span>
+-            </div>
+-          );
+-        }
+-        if (!raw.trim()) return <div key={i} className="h-2" aria-hidden />;
+-        return <div key={i}>{parts}</div>;
+-      })}
+-    </>
+-  );
+-}
+-
+-function Dot({ delay }: { delay: number }) {
+-  return (
+-    <span
+-      className="size-1.5 animate-bounce rounded-full bg-muted-foreground/60"
+-      style={{ animationDelay: `${delay}ms` }}
+-    />
+-  );
+-}
+diff --git a/src/routes/configuracoes.tsx b/src/routes/configuracoes.tsx
+index 6c4f1b3..1e98e78 100644
+--- a/src/routes/configuracoes.tsx
++++ b/src/routes/configuracoes.tsx
+@@ -118,7 +118,7 @@ const FEATURES = [
+   "Planejamento mensal completo (12 meses)",
+   "Cartões de crédito e faturas por mês",
+   "Metas e Bola de Neve",
+-  "Coach IA e insights financeiros",
++  "Integração com o seu assistente de IA",
+   "Backup em nuvem e exportação JSON",
+ ];
+ 
+diff --git a/supabase/README.md b/supabase/README.md
+new file mode 100644
+index 0000000..b98f796
+--- /dev/null
++++ b/supabase/README.md
+@@ -0,0 +1,48 @@
++# supabase/ — o que roda no Supabase e agora está no Git
++
++O projeto Supabase "Vexo Project" é **compartilhado** com outros produtos da Vexo. Aqui ficam só
++as peças do FocoFinanceiro (cobrança via Asaas).
++
++## functions/ — cópia do que está no ar em 17/12/2026 (sem mudar comportamento)
++
++| Função | JWT na borda | Como se protege |
++|---|---|---|
++| `asaas-customer` | desligado | valida o token no código + exige admin do workspace |
++| `asaas-checkout` | ligado | token + admin do workspace; preço vem do servidor |
++| `asaas-cancel-sub` | ligado | token + admin do workspace |
++| `asaas-webhook` | desligado (é o Asaas que chama) | token secreto `asaas-access-token` |
++
++Transcritas do código publicado (CRLF virou LF e os comentários de cabeçalho das funções
++auxiliares foram omitidos). Antes de depender delas, confira com
++`supabase functions download <nome>` e um `diff`.
++
++Implantação (feita pelo Patrick): `supabase functions deploy <nome> --project-ref <ref>`.
++Para `asaas-customer` e `asaas-webhook` mantenha `--no-verify-jwt`, como hoje.
++
++### Segredos que estas funções leem (só os NOMES; valores ficam no Supabase)
++`ASAAS_API_KEY`, `ASAAS_WEBHOOK_TOKEN`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
++
++## propostas/ — correções prontas, NÃO publicadas
++- `asaas-webhook/` — webhook com idempotência (+ `db/20261218_asaas_webhook_eventos.sql`).
++- `asaas-checkout.sem-duplicar.patch` — impede criar uma segunda assinatura no Asaas.
++  Aplicar com `patch -p0 < supabase/propostas/asaas-checkout.sem-duplicar.patch`
++  na raiz do projeto. Não testado contra o Asaas: use o sandbox primeiro.
++
++## O que ainda NÃO está versionado (precisa exportar do banco)
++Schema e RLS das tabelas do FocoFinanceiro (`workspaces`, `usuarios`, `finan_*`) vivem só no
++Supabase. A pasta `db/` tem apenas as migrações recentes (dívidas e API de agentes). Para exportar:
++
++    supabase db dump --project-ref <ref> --schema public -f db/schema_publico.sql
++    supabase db dump --project-ref <ref> --schema public --role-only   # só se precisar dos papéis
++
++E para auditar RLS (cole no SQL Editor; é só leitura):
++
++    select c.relname as tabela, c.relrowsecurity as rls_ligada,
++           (select count(*) from pg_policies p
++             where p.schemaname = 'public' and p.tablename = c.relname) as politicas
++    from pg_class c join pg_namespace n on n.oid = c.relnamespace
++    where n.nspname = 'public' and c.relkind = 'r'
++      and (c.relname like 'finan\_%' or c.relname in ('workspaces', 'usuarios'))
++    order by 1;
++
++Toda tabela com `rls_ligada = false` ou `politicas = 0` precisa de atenção.
+diff --git a/supabase/functions/asaas-cancel-sub/deno.json b/supabase/functions/asaas-cancel-sub/deno.json
+new file mode 100644
+index 0000000..758d070
+--- /dev/null
++++ b/supabase/functions/asaas-cancel-sub/deno.json
+@@ -0,0 +1,5 @@
++{
++  "imports": {
++    "@supabase/functions-js": "jsr:@supabase/functions-js@^2"
++  }
++}
+diff --git a/supabase/functions/asaas-cancel-sub/index.ts b/supabase/functions/asaas-cancel-sub/index.ts
+new file mode 100644
+index 0000000..1053afc
+--- /dev/null
++++ b/supabase/functions/asaas-cancel-sub/index.ts
+@@ -0,0 +1,143 @@
++import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
++import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.0"
++
++// SEGURANÇA: CORS restrito aos domínios da VEXO
++const ALLOWED_ORIGINS = [
++  'https://auth.vexodev.com.br',
++  'https://app.vexodev.com.br',
++  'https://estoque.vexodev.com.br',
++  'https://devolucoes.vexodev.com.br',
++  'https://financeiro.vexodev.com.br',
++  'http://localhost:8080',
++]
++
++const getCorsHeaders = (origin: string | null) => {
++  const headers: Record<string, string> = {
++    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
++    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
++  }
++  if (origin && ALLOWED_ORIGINS.includes(origin)) {
++    headers['Access-Control-Allow-Origin'] = origin
++  }
++  return headers
++}
++
++// Função para validar token JWT do Supabase
++async function verifySupabaseToken(req: Request): Promise<{ userId: string } | null> {
++  const authHeader = req.headers.get('authorization')
++  if (!authHeader || !authHeader.startsWith('Bearer ')) {
++    return null
++  }
++
++  const token = authHeader.slice(7)
++  const supabaseUrl = Deno.env.get('SUPABASE_URL')
++  const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++
++  try {
++    const supabase = createClient(supabaseUrl!, supabaseKey!)
++    const { data, error } = await supabase.auth.getUser(token)
++
++    if (error || !data.user) return null
++    return { userId: data.user.id }
++  } catch {
++    return null
++  }
++}
++
++async function verifyWorkspaceAdmin(supabase: any, userId: string, workspaceId: string): Promise<boolean> {
++  try {
++    const { data, error } = await supabase
++      .from('usuarios')
++      .select('tipo, workspace_id')
++      .eq('id', userId)
++      .eq('workspace_id', workspaceId)
++      .single()
++
++    return !error && data?.tipo === 'admin'
++  } catch {
++    return false
++  }
++}
++
++async function fetchWithTimeout(url: string, options: any = {}, timeoutMs: number = 5000): Promise<Response> {
++  const controller = new AbortController()
++  const timeout = setTimeout(() => controller.abort(), timeoutMs)
++
++  try {
++    return await fetch(url, { ...options, signal: controller.signal })
++  } finally {
++    clearTimeout(timeout)
++  }
++}
++
++serve(async (req) => {
++  const origin = req.headers.get('origin')
++  const corsHeaders = getCorsHeaders(origin)
++
++  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
++
++  try {
++    // SEGURANÇA: Validar autenticação
++    const auth = await verifySupabaseToken(req)
++    if (!auth) {
++      return new Response(JSON.stringify({ error: "Não autorizado. Faça login primeiro." }), {
++        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++        status: 401,
++      })
++    }
++
++    const bodyText = await req.text()
++    const { workspaceId } = JSON.parse(bodyText)
++    if (!workspaceId) throw new Error("Workspace ID ausente.")
++
++    const supabaseUrl = Deno.env.get('SUPABASE_URL')
++    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++    const supabase = createClient(supabaseUrl!, supabaseKey!)
++
++    // SEGURANÇA: Verificar que o usuário é admin do workspace
++    const isAdmin = await verifyWorkspaceAdmin(supabase, auth.userId, workspaceId)
++    if (!isAdmin) {
++      return new Response(JSON.stringify({ error: "Acesso negado. Apenas admins podem cancelar assinaturas." }), {
++        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++        status: 403,
++      })
++    }
++
++    // SEGURANÇA: Log sem dados sensíveis
++    console.log(`[asaas-cancel-sub] Cancelamento iniciado | userId: ${auth.userId}`)
++
++    const asaasApiKey = Deno.env.get('ASAAS_API_KEY')
++
++    const { data: workspace } = await supabase
++      .from('workspaces')
++      .select('asaas_subscription_id')
++      .eq('id', workspaceId)
++      .single()
++
++    if (!workspace?.asaas_subscription_id) {
++      throw new Error("Nenhuma assinatura ativa encontrada para este cliente.")
++    }
++
++    const asaasRes = await fetchWithTimeout(`https://api.asaas.com/v3/subscriptions/${workspace.asaas_subscription_id}`, {
++      method: 'DELETE',
++      headers: { 'access_token': asaasApiKey! }
++    })
++
++    if (!asaasRes.ok) {
++      const asaasData = await asaasRes.json()
++      throw new Error(asaasData.errors?.[0]?.description || "Erro ao cancelar no Asaas")
++    }
++
++    await supabase.from('workspaces').update({
++      status_assinatura: 'canceled'
++    }).eq('id', workspaceId)
++
++    console.log(`[asaas-cancel-sub] ✓ Cancelamento realizado com sucesso`)
++
++    return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
++
++  } catch (error: any) {
++    console.error(`[asaas-cancel-sub] Erro: ${error.message}`)
++    return new Response(JSON.stringify({ error: error.message }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 })
++  }
++})
+diff --git a/supabase/functions/asaas-checkout/deno.json b/supabase/functions/asaas-checkout/deno.json
+new file mode 100644
+index 0000000..758d070
+--- /dev/null
++++ b/supabase/functions/asaas-checkout/deno.json
+@@ -0,0 +1,5 @@
++{
++  "imports": {
++    "@supabase/functions-js": "jsr:@supabase/functions-js@^2"
++  }
++}
+diff --git a/supabase/functions/asaas-checkout/index.ts b/supabase/functions/asaas-checkout/index.ts
+new file mode 100644
+index 0000000..3f07683
+--- /dev/null
++++ b/supabase/functions/asaas-checkout/index.ts
+@@ -0,0 +1,194 @@
++import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
++import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.0"
++
++// SEGURANÇA: CORS restrito aos domínios da VEXO
++const ALLOWED_ORIGINS = [
++  'https://auth.vexodev.com.br',
++  'https://app.vexodev.com.br',
++  'https://estoque.vexodev.com.br',
++  'https://devolucoes.vexodev.com.br',
++  'https://financeiro.vexodev.com.br',
++  'http://localhost:8080',
++]
++
++const getCorsHeaders = (origin: string | null) => {
++  const headers: Record<string, string> = {
++    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
++    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
++  }
++  if (origin && ALLOWED_ORIGINS.includes(origin)) {
++    headers['Access-Control-Allow-Origin'] = origin
++  }
++  return headers
++}
++
++// PREÇOS POR PRODUTO — única fonte de verdade de preço é o servidor.
++// Foco Financeiro: só mensal por enquanto (sem anual ainda).
++type PlanoPricing = { monthly: number; annual: number | null; label: string }
++const PRICING: Record<string, PlanoPricing> = {
++  estoque_pro: { monthly: 147.00, annual: 1164.00, label: 'Estoque PRO' },
++  foco_financeiro: { monthly: 19.90, annual: null, label: 'FocoFinanceiro' },
++}
++
++// Função para validar token JWT do Supabase
++async function verifySupabaseToken(req: Request): Promise<{ userId: string } | null> {
++  const authHeader = req.headers.get('authorization')
++  if (!authHeader || !authHeader.startsWith('Bearer ')) {
++    return null
++  }
++
++  const token = authHeader.slice(7)
++  const supabaseUrl = Deno.env.get('SUPABASE_URL')
++  const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++
++  try {
++    const supabase = createClient(supabaseUrl!, supabaseKey!)
++    const { data, error } = await supabase.auth.getUser(token)
++
++    if (error || !data.user) return null
++    return { userId: data.user.id }
++  } catch {
++    return null
++  }
++}
++
++async function verifyWorkspaceAdmin(supabase: any, userId: string, workspaceId: string): Promise<boolean> {
++  try {
++    const { data, error } = await supabase
++      .from('usuarios')
++      .select('tipo, workspace_id')
++      .eq('id', userId)
++      .eq('workspace_id', workspaceId)
++      .single()
++
++    return !error && data?.tipo === 'admin'
++  } catch {
++    return false
++  }
++}
++
++async function fetchWithTimeout(url: string, options: any = {}, timeoutMs: number = 5000): Promise<Response> {
++  const controller = new AbortController()
++  const timeout = setTimeout(() => controller.abort(), timeoutMs)
++
++  try {
++    return await fetch(url, { ...options, signal: controller.signal })
++  } finally {
++    clearTimeout(timeout)
++  }
++}
++
++serve(async (req) => {
++  const origin = req.headers.get('origin')
++  const corsHeaders = getCorsHeaders(origin)
++
++  if (req.method === 'OPTIONS') {
++    return new Response('ok', { headers: corsHeaders })
++  }
++
++  try {
++    const auth = await verifySupabaseToken(req)
++    if (!auth) {
++      return new Response(JSON.stringify({ error: "Não autorizado. Faça login primeiro." }), {
++        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++        status: 401,
++      })
++    }
++
++    const bodyText = await req.text()
++    if (!bodyText) {
++      throw new Error("Corpo da requisição vazio.")
++    }
++    const { workspaceId, plan } = JSON.parse(bodyText)
++
++    if (!workspaceId || !plan) {
++      throw new Error("Parâmetros obrigatórios faltando.")
++    }
++
++    const supabaseUrl = Deno.env.get('SUPABASE_URL')
++    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++    const supabase = createClient(supabaseUrl!, supabaseKey!)
++
++    const isAdmin = await verifyWorkspaceAdmin(supabase, auth.userId, workspaceId)
++    if (!isAdmin) {
++      return new Response(JSON.stringify({ error: "Acesso negado. Apenas admins podem criar faturas." }), {
++        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++        status: 403,
++      })
++    }
++
++    console.log(`[asaas-checkout] Checkout iniciado | userId: ${auth.userId}`)
++
++    const asaasApiKey = Deno.env.get('ASAAS_API_KEY')
++    if (!asaasApiKey) {
++      throw new Error("Configurações do servidor (Secrets) incompletas.")
++    }
++
++    // Busca cliente Asaas + qual plano esse workspace representa
++    const { data: workspace, error: wErr } = await supabase
++      .from('workspaces')
++      .select('asaas_customer_id, plano_atual')
++      .eq('id', workspaceId)
++      .single()
++
++    if (wErr || !workspace?.asaas_customer_id) {
++      throw new Error("Empresa não encontrada ou sem ID do Asaas.")
++    }
++
++    const pricing = PRICING[workspace.plano_atual]
++    if (!pricing) {
++      throw new Error(`Produto '${workspace.plano_atual}' não tem preço configurado.`)
++    }
++
++    const isAnnual = plan === 'annual'
++    if (isAnnual && pricing.annual === null) {
++      throw new Error(`Plano anual ainda não disponível para ${pricing.label}.`)
++    }
++
++    const value = isAnnual ? pricing.annual! : pricing.monthly
++    const cycle = isAnnual ? "YEARLY" : "MONTHLY"
++    const description = `${pricing.label} - Plano ${isAnnual ? 'Anual' : 'Mensal'}`
++    const today = new Date().toISOString().split('T')[0]
++
++    const subRes = await fetchWithTimeout('https://api.asaas.com/v3/subscriptions', {
++      method: 'POST',
++      headers: {
++        'Content-Type': 'application/json',
++        'access_token': asaasApiKey
++      },
++      body: JSON.stringify({
++        customer: workspace.asaas_customer_id,
++        billingType: "UNDEFINED",
++        nextDueDate: today,
++        value: value,
++        cycle: cycle,
++        description: description
++      })
++    })
++
++    const subData = await subRes.json()
++    if (!subRes.ok) throw new Error(subData.errors?.[0]?.description || "Erro no Asaas.")
++
++    await supabase.from('workspaces').update({ asaas_subscription_id: subData.id }).eq('id', workspaceId)
++
++    const payRes = await fetchWithTimeout(`https://api.asaas.com/v3/payments?subscription=${subData.id}`, {
++      headers: { 'access_token': asaasApiKey }
++    })
++    const payData = await payRes.json()
++    const invoiceUrl = payData.data[0]?.invoiceUrl
++
++    console.log(`[asaas-checkout] ✓ Checkout criado com sucesso | produto: ${workspace.plano_atual}`)
++
++    return new Response(JSON.stringify({ invoiceUrl }), {
++      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++      status: 200,
++    })
++
++  } catch (error: any) {
++    console.error(`[asaas-checkout] Erro: ${error.message}`)
++    return new Response(JSON.stringify({ error: error.message }), {
++      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++      status: 400,
++    })
++  }
++})
+diff --git a/supabase/functions/asaas-customer/deno.json b/supabase/functions/asaas-customer/deno.json
+new file mode 100644
+index 0000000..758d070
+--- /dev/null
++++ b/supabase/functions/asaas-customer/deno.json
+@@ -0,0 +1,5 @@
++{
++  "imports": {
++    "@supabase/functions-js": "jsr:@supabase/functions-js@^2"
++  }
++}
+diff --git a/supabase/functions/asaas-customer/index.ts b/supabase/functions/asaas-customer/index.ts
+new file mode 100644
+index 0000000..0f9a771
+--- /dev/null
++++ b/supabase/functions/asaas-customer/index.ts
+@@ -0,0 +1,164 @@
++import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
++import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.0"
++
++// SEGURANÇA: CORS restrito aos domínios da VEXO
++const ALLOWED_ORIGINS = [
++  'https://auth.vexodev.com.br',
++  'https://app.vexodev.com.br',
++  'https://estoque.vexodev.com.br',
++  'https://devolucoes.vexodev.com.br',
++  'https://financeiro.vexodev.com.br',
++  'http://localhost:8080',
++]
++
++const getCorsHeaders = (origin: string | null) => {
++  const headers: Record<string, string> = {
++    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
++    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
++  }
++  if (origin && ALLOWED_ORIGINS.includes(origin)) {
++    headers['Access-Control-Allow-Origin'] = origin
++  }
++  return headers
++}
++
++async function verifySupabaseToken(req: Request): Promise<{ userId: string } | null> {
++  const authHeader = req.headers.get('authorization')
++  if (!authHeader || !authHeader.startsWith('Bearer ')) {
++    return null
++  }
++
++  const token = authHeader.slice(7)
++  const supabaseUrl = Deno.env.get('SUPABASE_URL')
++  const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++
++  try {
++    const supabase = createClient(supabaseUrl!, supabaseKey!)
++    const { data, error } = await supabase.auth.getUser(token)
++
++    if (error || !data.user) return null
++    return { userId: data.user.id }
++  } catch {
++    return null
++  }
++}
++
++async function verifyWorkspaceAdmin(supabase: any, userId: string, workspaceId: string): Promise<boolean> {
++  try {
++    const { data, error } = await supabase
++      .from('usuarios')
++      .select('tipo, workspace_id')
++      .eq('id', userId)
++      .eq('workspace_id', workspaceId)
++      .single()
++
++    return !error && data?.tipo === 'admin'
++  } catch {
++    return false
++  }
++}
++
++async function fetchWithTimeout(url: string, options: any = {}, timeoutMs: number = 5000): Promise<Response> {
++  const controller = new AbortController()
++  const timeout = setTimeout(() => controller.abort(), timeoutMs)
++
++  try {
++    return await fetch(url, { ...options, signal: controller.signal })
++  } finally {
++    clearTimeout(timeout)
++  }
++}
++
++serve(async (req) => {
++  const origin = req.headers.get('origin')
++  const corsHeaders = getCorsHeaders(origin)
++
++  if (req.method === 'OPTIONS') {
++    return new Response('ok', { headers: corsHeaders })
++  }
++
++  try {
++    const auth = await verifySupabaseToken(req)
++    if (!auth) {
++      return new Response(JSON.stringify({ error: "Não autorizado. Faça login primeiro." }), {
++        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++        status: 401,
++      })
++    }
++
++    const bodyText = await req.text()
++    if (!bodyText) throw new Error("Corpo da requisição vazio.")
++    const { workspaceId, companyName, documentId, email, phone } = JSON.parse(bodyText)
++
++    if (!workspaceId || !companyName || !documentId) {
++      throw new Error("Parâmetros obrigatórios faltando.")
++    }
++
++    const supabaseUrl = Deno.env.get('SUPABASE_URL')
++    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++    const supabase = createClient(supabaseUrl!, supabaseServiceKey!)
++
++    const isAdmin = await verifyWorkspaceAdmin(supabase, auth.userId, workspaceId)
++    if (!isAdmin) {
++      return new Response(JSON.stringify({ error: "Acesso negado. Apenas admins podem criar clientes." }), {
++        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++        status: 403,
++      })
++    }
++
++    console.log(`[asaas-customer] Criando cliente | userId: ${auth.userId}`)
++
++    const asaasApiKey = Deno.env.get('ASAAS_API_KEY')
++
++    if (!asaasApiKey) throw new Error("Chave do Asaas não configurada.")
++
++    const asaasRes = await fetchWithTimeout('https://api.asaas.com/v3/customers', {
++      method: 'POST',
++      headers: {
++        'Content-Type': 'application/json',
++        'access_token': asaasApiKey
++      },
++      body: JSON.stringify({
++        name: companyName,
++        cpfCnpj: documentId,
++        email: email,
++        mobilePhone: phone,
++        notificationDisabled: false
++      })
++    })
++
++    const asaasData = await asaasRes.json()
++    if (!asaasRes.ok) console.error(`[asaas-customer] Erro na API Asaas | Status: ${asaasRes.status}`)
++
++    if (!asaasRes.ok) {
++      throw new Error(asaasData.errors?.[0]?.description || 'Erro ao criar cliente no Asaas')
++    }
++
++    const customerId = asaasData.id
++    const portalUrl = `https://www.asaas.com/c/${customerId}`
++
++    const { error: dbErr } = await supabase
++      .from('workspaces')
++      .update({
++        asaas_customer_id: customerId,
++        asaas_portal_url: portalUrl
++      })
++      .eq('id', workspaceId)
++
++    if (dbErr) throw dbErr
++
++    console.log(`[asaas-customer] ✓ Cliente criado com sucesso`)
++
++    return new Response(JSON.stringify({ success: true, customerId, portalUrl }), {
++      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++      status: 200,
++    })
++
++  } catch (error: any) {
++    console.error(`[asaas-customer] Erro: ${error.message}`)
++    return new Response(JSON.stringify({ error: error.message }), {
++      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
++      status: 400,
++    })
++  }
++})
+diff --git a/supabase/functions/asaas-webhook/deno.json b/supabase/functions/asaas-webhook/deno.json
+new file mode 100644
+index 0000000..758d070
+--- /dev/null
++++ b/supabase/functions/asaas-webhook/deno.json
+@@ -0,0 +1,5 @@
++{
++  "imports": {
++    "@supabase/functions-js": "jsr:@supabase/functions-js@^2"
++  }
++}
+diff --git a/supabase/functions/asaas-webhook/index.ts b/supabase/functions/asaas-webhook/index.ts
+new file mode 100644
+index 0000000..672e72c
+--- /dev/null
++++ b/supabase/functions/asaas-webhook/index.ts
+@@ -0,0 +1,63 @@
++import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
++import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.0"
++
++serve(async (req) => {
++  try {
++    // A BLINDAGEM: Verifica se o aviso veio realmente do Asaas usando o Token de Segurança
++    const asaasToken = req.headers.get('asaas-access-token')
++    const mySecretToken = Deno.env.get('ASAAS_WEBHOOK_TOKEN')
++
++    if (!asaasToken || asaasToken !== mySecretToken) {
++      console.error("Tentativa de fraude bloqueada: Token inválido.")
++      return new Response("Unauthorized", { status: 401 })
++    }
++
++    const body = await req.json()
++    const event = body.event
++    const payment = body.payment
++
++    // SEGURANÇA: Log sem expor customer ID
++    console.log(`[asaas-webhook] Evento processado: ${event}`)
++
++    const supabaseUrl = Deno.env.get('SUPABASE_URL')
++    const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
++    const supabase = createClient(supabaseUrl!, supabaseKey!)
++
++    const { data: workspace } = await supabase
++      .from('workspaces')
++      .select('id, plano_atual')
++      .eq('asaas_customer_id', payment.customer)
++      .single()
++
++    if (workspace) {
++      // 1. PAGAMENTO CONFIRMADO
++      if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
++        const isAnnual = workspace.plano_atual === 'anual' || payment.description?.toLowerCase().includes('anual');
++        const nextDate = new Date();
++        nextDate.setDate(nextDate.getDate() + (isAnnual ? 370 : 32));
++
++        await supabase.from('workspaces').update({ 
++          status_assinatura: 'active',
++          data_vencimento: nextDate.toISOString()
++        }).eq('id', workspace.id)
++      }
++      // 2. PAGAMENTO ATRASADO
++      else if (event === 'PAYMENT_OVERDUE') {
++        await supabase.from('workspaces').update({ status_assinatura: 'past_due' }).eq('id', workspace.id)
++      }
++      // 3. ESTORNO/CHARGEBACK (Fraude)
++      else if (event === 'PAYMENT_REFUNDED' || event === 'PAYMENT_CHARGEBACK_REQUESTED') {
++        await supabase.from('workspaces').update({ 
++          status_assinatura: 'canceled',
++          data_vencimento: new Date().toISOString()
++        }).eq('id', workspace.id)
++      }
++    }
++
++    return new Response(JSON.stringify({ received: true }), { status: 200 })
++
++  } catch (error: any) {
++    console.error("Erro no Webhook:", error.message)
++    return new Response(error.message, { status: 400 })
++  }
++})
+diff --git a/supabase/propostas/asaas-checkout.sem-duplicar.patch b/supabase/propostas/asaas-checkout.sem-duplicar.patch
+new file mode 100644
+index 0000000..b990423
+--- /dev/null
++++ b/supabase/propostas/asaas-checkout.sem-duplicar.patch
+@@ -0,0 +1,47 @@
++--- supabase/functions/asaas-checkout/index.ts
+++++ supabase/functions/asaas-checkout/index.ts	2026-12-18 03:49:05.329164276 +0000
++@@ -127,7 +127,7 @@
++     // Busca cliente Asaas + qual plano esse workspace representa
++     const { data: workspace, error: wErr } = await supabase
++       .from('workspaces')
++-      .select('asaas_customer_id, plano_atual')
+++      .select('asaas_customer_id, plano_atual, asaas_subscription_id, status_assinatura')
++       .eq('id', workspaceId)
++       .single()
++ 
++@@ -135,6 +135,26 @@
++       throw new Error("Empresa não encontrada ou sem ID do Asaas.")
++     }
++ 
+++    // NÃO DUPLICAR: se já existe assinatura ativa, devolve a cobrança em aberto dela
+++    // em vez de criar outra assinatura (clique duplo = cobrança duplicada).
+++    if (workspace.asaas_subscription_id && workspace.status_assinatura !== 'canceled') {
+++      const exRes = await fetchWithTimeout(
+++        `https://api.asaas.com/v3/payments?subscription=${workspace.asaas_subscription_id}`,
+++        { headers: { 'access_token': asaasApiKey } },
+++      )
+++      const ex = await exRes.json()
+++      const aberta = exRes.ok
+++        ? (ex.data ?? []).find((p: any) => p.status === 'PENDING' || p.status === 'OVERDUE')
+++        : null
+++      if (aberta?.invoiceUrl) {
+++        return new Response(JSON.stringify({ invoiceUrl: aberta.invoiceUrl, reaproveitada: true }), {
+++          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+++          status: 200,
+++        })
+++      }
+++      throw new Error("Você já tem uma assinatura. Se precisar de ajuda com a cobrança, fale com o suporte.")
+++    }
+++
++     const pricing = PRICING[workspace.plano_atual]
++     if (!pricing) {
++       throw new Error(`Produto '${workspace.plano_atual}' não tem preço configurado.`)
++@@ -175,7 +195,7 @@
++       headers: { 'access_token': asaasApiKey }
++     })
++     const payData = await payRes.json()
++-    const invoiceUrl = payData.data[0]?.invoiceUrl
+++    const invoiceUrl = payData.data?.[0]?.invoiceUrl
++ 
++     console.log(`[asaas-checkout] ✓ Checkout criado com sucesso | produto: ${workspace.plano_atual}`)
++ 
+diff --git a/supabase/propostas/asaas-webhook/deno.json b/supabase/propostas/asaas-webhook/deno.json
+new file mode 100644
+index 0000000..758d070
+--- /dev/null
++++ b/supabase/propostas/asaas-webhook/deno.json
+@@ -0,0 +1,5 @@
++{
++  "imports": {
++    "@supabase/functions-js": "jsr:@supabase/functions-js@^2"
++  }
++}
+diff --git a/supabase/propostas/asaas-webhook/index.ts b/supabase/propostas/asaas-webhook/index.ts
+new file mode 100644
+index 0000000..77d5e0f
+--- /dev/null
++++ b/supabase/propostas/asaas-webhook/index.ts
+@@ -0,0 +1,93 @@
++// PROPOSTA (não está no ar). Webhook do Asaas com validação, idempotência e erros sem vazamento.
++// Mudanças em relação ao que está no ar (supabase/functions/asaas-webhook/index.ts):
++//  1. Token comparado em tempo constante; sem ASAAS_WEBHOOK_TOKEN configurado, recusa tudo.
++//  2. Idempotência: o mesmo evento (id do Asaas) só é processado uma vez (tabela asaas_webhook_eventos).
++//  3. Evento sem pagamento/cliente responde 200 e é ignorado (antes dava erro 400 e o Asaas insistia).
++//  4. Falha ao gravar devolve 500 genérico (o Asaas tenta de novo) e libera o evento para reprocessar.
++//  5. Nunca devolve error.message ao chamador.
++// Regras de negócio (32/370 dias, atrasado, estorno) iguais às de hoje: ver logic.ts.
++// Antes de publicar: rodar db/20261218_asaas_webhook_eventos.sql e testar no sandbox do Asaas.
++import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
++import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.0"
++import { chaveIdempotencia, decidirAcao, tokenConfere, validarCorpo } from "./logic.ts"
++
++const json = (status: number, body: unknown) =>
++  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })
++
++serve(async (req) => {
++  if (req.method !== "POST") return json(405, { error: "metodo_nao_permitido" })
++
++  const esperado = Deno.env.get("ASAAS_WEBHOOK_TOKEN")
++  if (!esperado) {
++    console.error("[asaas-webhook] ASAAS_WEBHOOK_TOKEN não configurado: recusando tudo.")
++    return json(500, { error: "erro_interno" })
++  }
++  if (!tokenConfere(req.headers.get("asaas-access-token"), esperado)) {
++    console.error("[asaas-webhook] Token inválido.")
++    return new Response("Unauthorized", { status: 401 })
++  }
++
++  let body: any
++  try {
++    body = await req.json()
++  } catch {
++    return json(400, { error: "corpo_invalido" })
++  }
++
++  const v = validarCorpo(body)
++  if (!v.ok) return json(200, { received: true, ignorado: v.motivo })
++
++  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!)
++  const chave = chaveIdempotencia(body, v)
++
++  try {
++    if (chave) {
++      const { error } = await supabase.from("asaas_webhook_eventos").insert({ chave, evento: v.event })
++      if (error) {
++        if ((error as any).code === "23505") return json(200, { received: true, duplicado: true })
++        console.error("[asaas-webhook] Falha ao registrar evento.")
++        return json(500, { error: "erro_interno" })
++      }
++    } else {
++      console.warn("[asaas-webhook] Evento sem identificador: processando sem deduplicação.")
++    }
++
++    console.log(`[asaas-webhook] Evento processado: ${v.event}`)
++
++    const { data: workspace, error: wErr } = await supabase
++      .from("workspaces")
++      .select("id, plano_atual")
++      .eq("asaas_customer_id", v.customer)
++      .maybeSingle()
++    if (wErr) throw wErr
++
++    let erroGravacao: unknown = null
++    if (workspace) {
++      const acao = decidirAcao(v.event, workspace.plano_atual, v.description)
++      if (acao.tipo === "ativar") {
++        const proximo = new Date()
++        proximo.setDate(proximo.getDate() + acao.dias)
++        const r = await supabase.from("workspaces")
++          .update({ status_assinatura: "active", data_vencimento: proximo.toISOString() })
++          .eq("id", workspace.id)
++        erroGravacao = r.error
++      } else if (acao.tipo === "atrasar") {
++        const r = await supabase.from("workspaces").update({ status_assinatura: "past_due" }).eq("id", workspace.id)
++        erroGravacao = r.error
++      } else if (acao.tipo === "cancelar") {
++        const r = await supabase.from("workspaces")
++          .update({ status_assinatura: "canceled", data_vencimento: new Date().toISOString() })
++          .eq("id", workspace.id)
++        erroGravacao = r.error
++      }
++    }
++    if (erroGravacao) throw erroGravacao
++
++    return json(200, { received: true })
++  } catch (e: any) {
++    console.error("[asaas-webhook] Erro ao processar:", e?.message)
++    // Libera o evento para o Asaas poder reenviar e ser processado de novo.
++    if (chave) await supabase.from("asaas_webhook_eventos").delete().eq("chave", chave)
++    return json(500, { error: "erro_interno" })
++  }
++})
+diff --git a/supabase/propostas/asaas-webhook/logic.ts b/supabase/propostas/asaas-webhook/logic.ts
+new file mode 100644
+index 0000000..ab9afb8
+--- /dev/null
++++ b/supabase/propostas/asaas-webhook/logic.ts
+@@ -0,0 +1,65 @@
++// Lógica pura do webhook do Asaas (sem Deno, sem rede): testável com `bun test`.
++// Mantém as MESMAS regras de negócio da função que está no ar (32 dias mensal,
++// 370 anual, atrasado, estorno) e acrescenta validação e idempotência.
++
++export interface CorpoAsaas {
++  id?: unknown;
++  event?: unknown;
++  payment?: { id?: unknown; customer?: unknown; description?: unknown } | null;
++}
++
++/** Comparação em tempo constante. Falha se o token esperado não estiver configurado. */
++export function tokenConfere(recebido: string | null | undefined, esperado: string | null | undefined): boolean {
++  if (!esperado || !recebido) return false;
++  const a = new TextEncoder().encode(recebido);
++  const b = new TextEncoder().encode(esperado);
++  let diff = a.length ^ b.length;
++  const n = Math.max(a.length, b.length);
++  for (let i = 0; i < n; i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
++  return diff === 0;
++}
++
++export type CorpoValido =
++  | { ok: true; event: string; customer: string; paymentId: string | null; description: string }
++  | { ok: false; motivo: string };
++
++export function validarCorpo(body: CorpoAsaas | null | undefined): CorpoValido {
++  if (!body || typeof body !== "object") return { ok: false, motivo: "corpo_invalido" };
++  if (typeof body.event !== "string" || !body.event) return { ok: false, motivo: "sem_evento" };
++  const p = body.payment;
++  // Eventos sem pagamento (ex.: de assinatura) não são problema nosso: respondemos 200 e ignoramos.
++  if (!p || typeof p.customer !== "string" || !p.customer) return { ok: false, motivo: "sem_pagamento" };
++  return {
++    ok: true,
++    event: body.event,
++    customer: p.customer,
++    paymentId: typeof p.id === "string" ? p.id : null,
++    description: typeof p.description === "string" ? p.description : "",
++  };
++}
++
++/** Identificador estável do evento, para não processar o mesmo aviso duas vezes. */
++export function chaveIdempotencia(body: CorpoAsaas, v: { event: string; paymentId: string | null }): string | null {
++  if (typeof body.id === "string" && body.id) return `evt:${body.id}`;
++  if (v.paymentId) return `${v.event}:${v.paymentId}`;
++  return null;
++}
++
++export type Acao =
++  | { tipo: "ativar"; dias: number }
++  | { tipo: "atrasar" }
++  | { tipo: "cancelar" }
++  | { tipo: "ignorar" };
++
++export const DIAS_MENSAL = 32;
++export const DIAS_ANUAL = 370;
++
++export function decidirAcao(event: string, planoAtual: string | null | undefined, description: string): Acao {
++  if (event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED") {
++    const anual = planoAtual === "anual" || description.toLowerCase().includes("anual");
++    return { tipo: "ativar", dias: anual ? DIAS_ANUAL : DIAS_MENSAL };
++  }
++  if (event === "PAYMENT_OVERDUE") return { tipo: "atrasar" };
++  if (event === "PAYMENT_REFUNDED" || event === "PAYMENT_CHARGEBACK_REQUESTED") return { tipo: "cancelar" };
++  return { tipo: "ignorar" };
++}
+diff --git a/tests/asaas-webhook-logic.test.ts b/tests/asaas-webhook-logic.test.ts
+new file mode 100644
+index 0000000..dc092a8
+--- /dev/null
++++ b/tests/asaas-webhook-logic.test.ts
+@@ -0,0 +1,66 @@
++import { describe, expect, test } from "bun:test";
++import {
++  DIAS_ANUAL,
++  DIAS_MENSAL,
++  chaveIdempotencia,
++  decidirAcao,
++  tokenConfere,
++  validarCorpo,
++} from "../supabase/propostas/asaas-webhook/logic";
++
++describe("webhook Asaas (proposta): token", () => {
++  test("aceita só o token igual", () => {
++    expect(tokenConfere("segredo-123", "segredo-123")).toBe(true);
++    expect(tokenConfere("segredo-124", "segredo-123")).toBe(false);
++    expect(tokenConfere("segredo", "segredo-123")).toBe(false);
++  });
++  test("sem token enviado ou sem token configurado recusa tudo (nunca 'undefined === undefined')", () => {
++    expect(tokenConfere(null, "x")).toBe(false);
++    expect(tokenConfere("", "x")).toBe(false);
++    expect(tokenConfere("x", undefined)).toBe(false);
++    expect(tokenConfere("x", "")).toBe(false);
++    expect(tokenConfere(undefined, undefined)).toBe(false);
++  });
++});
++
++describe("webhook Asaas (proposta): corpo e idempotência", () => {
++  const corpo = { id: "evt_1", event: "PAYMENT_RECEIVED", payment: { id: "pay_1", customer: "cus_1", description: "FocoFinanceiro - Plano Mensal" } };
++
++  test("corpo válido", () => {
++    const v = validarCorpo(corpo);
++    expect(v).toEqual({ ok: true, event: "PAYMENT_RECEIVED", customer: "cus_1", paymentId: "pay_1", description: "FocoFinanceiro - Plano Mensal" });
++  });
++  test("evento sem pagamento é ignorado com motivo, em vez de estourar erro", () => {
++    expect(validarCorpo({ event: "SUBSCRIPTION_CREATED" })).toEqual({ ok: false, motivo: "sem_pagamento" });
++    expect(validarCorpo({ event: "X", payment: null })).toEqual({ ok: false, motivo: "sem_pagamento" });
++    expect(validarCorpo({ payment: { customer: "c" } })).toEqual({ ok: false, motivo: "sem_evento" });
++    expect(validarCorpo(null)).toEqual({ ok: false, motivo: "corpo_invalido" });
++  });
++  test("mesma notificação gera sempre a mesma chave (deduplicação)", () => {
++    const v = validarCorpo(corpo);
++    if (!v.ok) throw new Error("esperado válido");
++    expect(chaveIdempotencia(corpo, v)).toBe("evt:evt_1");
++    expect(chaveIdempotencia(corpo, v)).toBe(chaveIdempotencia({ ...corpo }, v));
++  });
++  test("sem id do evento usa evento + pagamento; sem nenhum dos dois, não deduplica", () => {
++    expect(chaveIdempotencia({}, { event: "PAYMENT_OVERDUE", paymentId: "pay_9" })).toBe("PAYMENT_OVERDUE:pay_9");
++    expect(chaveIdempotencia({}, { event: "PAYMENT_OVERDUE", paymentId: null })).toBeNull();
++  });
++});
++
++describe("webhook Asaas (proposta): regras de negócio iguais às que estão no ar", () => {
++  test("pagamento confirmado ativa por 32 dias; anual por 370", () => {
++    expect(decidirAcao("PAYMENT_RECEIVED", "foco_financeiro", "FocoFinanceiro - Plano Mensal")).toEqual({ tipo: "ativar", dias: DIAS_MENSAL });
++    expect(decidirAcao("PAYMENT_CONFIRMED", "foco_financeiro", "x")).toEqual({ tipo: "ativar", dias: 32 });
++    expect(decidirAcao("PAYMENT_RECEIVED", "anual", "x")).toEqual({ tipo: "ativar", dias: DIAS_ANUAL });
++    expect(decidirAcao("PAYMENT_RECEIVED", "foco_financeiro", "Estoque PRO - Plano ANUAL")).toEqual({ tipo: "ativar", dias: 370 });
++  });
++  test("atraso, estorno e chargeback", () => {
++    expect(decidirAcao("PAYMENT_OVERDUE", null, "")).toEqual({ tipo: "atrasar" });
++    expect(decidirAcao("PAYMENT_REFUNDED", null, "")).toEqual({ tipo: "cancelar" });
++    expect(decidirAcao("PAYMENT_CHARGEBACK_REQUESTED", null, "")).toEqual({ tipo: "cancelar" });
++  });
++  test("qualquer outro evento é ignorado", () => {
++    expect(decidirAcao("PAYMENT_CREATED", null, "")).toEqual({ tipo: "ignorar" });
++  });
++});
+diff --git a/tests/local-data.test.ts b/tests/local-data.test.ts
+new file mode 100644
+index 0000000..95625ec
+--- /dev/null
++++ b/tests/local-data.test.ts
+@@ -0,0 +1,129 @@
++import { describe, expect, test } from "bun:test";
++import {
++  CHAVE_ACESSO_LIBERADO,
++  CHAVE_COACH_ANTIGO,
++  CHAVE_FILA_OUTBOX,
++  PREFIXO_ANO_ABERTO,
++  PREFIXO_SNAPSHOT,
++  limparDadosLocais,
++  type AdaptadorStorage,
++} from "@/lib/local-data";
++import { MENSAGEM_PENDENCIAS, executarSaida, type DependenciasSaida } from "@/lib/logout-flow";
++
++function storageFalso(inicial: Record<string, string>): AdaptadorStorage & { dados: Record<string, string> } {
++  const dados = { ...inicial };
++  return {
++    dados,
++    get length() { return Object.keys(dados).length; },
++    key: (i) => Object.keys(dados)[i] ?? null,
++    removeItem: (k) => void delete dados[k],
++  };
++}
++function idbFalso(inicial: Record<string, unknown>) {
++  const dados = { ...inicial };
++  return { dados, keys: async () => Object.keys(dados), del: async (k: string) => void delete dados[k] };
++}
++
++describe("limpeza de dados locais no logout", () => {
++  const montar = () => ({
++    idb: idbFalso({
++      [`${PREFIXO_SNAPSHOT}2026`]: { transacoes: [1] },
++      [`${PREFIXO_SNAPSHOT}2025`]: { transacoes: [2] },
++      [CHAVE_FILA_OUTBOX]: [{ op: "x" }],
++      "outra-lib:chave": "fica",
++    }),
++    local: storageFalso({
++      [CHAVE_ACESSO_LIBERADO]: "1",
++      [CHAVE_COACH_ANTIGO]: "[conversa]",
++      "focofinanceiro:theme": "dark",
++      "finan_seed_essenciais_v2_ws1": "1",
++      "finan_rules_ws1": "[]",
++    }),
++    session: storageFalso({ [`${PREFIXO_ANO_ABERTO}2026`]: "2026", "outra": "fica" }),
++  });
++
++  test("apaga snapshot offline de todos os anos, fila de envio, cache de acesso, conversa do coach e ano aberto", async () => {
++    const a = montar();
++    await limparDadosLocais(a);
++    expect(Object.keys(a.idb.dados)).toEqual(["outra-lib:chave"]);
++    expect(a.local.dados[CHAVE_ACESSO_LIBERADO]).toBeUndefined();
++    expect(a.local.dados[CHAVE_COACH_ANTIGO]).toBeUndefined();
++    expect(a.session.dados[`${PREFIXO_ANO_ABERTO}2026`]).toBeUndefined();
++  });
++
++  test("mantém o que não é dado financeiro: tema, seed de categorias, regras locais e dados de outras bibliotecas", async () => {
++    const a = montar();
++    await limparDadosLocais(a);
++    expect(a.local.dados["focofinanceiro:theme"]).toBe("dark");
++    expect(a.local.dados["finan_seed_essenciais_v2_ws1"]).toBe("1");
++    expect(a.local.dados["finan_rules_ws1"]).toBe("[]");
++    expect(a.session.dados["outra"]).toBe("fica");
++    expect(a.idb.dados["outra-lib:chave"]).toBe("fica");
++  });
++
++  test("sessão que cai sozinha: limpa o resto mas preserva a fila de lançamentos ainda não enviados", async () => {
++    const a = montar();
++    await limparDadosLocais(a, { manterFilaPendente: true });
++    expect(a.idb.dados[CHAVE_FILA_OUTBOX]).toBeDefined();
++    expect(a.idb.dados[`${PREFIXO_SNAPSHOT}2026`]).toBeUndefined();
++  });
++
++  test("armazenamento indisponível ou quebrado nunca lança erro (não trava o logout)", async () => {
++    await expect(limparDadosLocais({ idb: null, local: null, session: null })).resolves.toEqual([]);
++    const quebrado = {
++      keys: async () => { throw new Error("idb negado"); },
++      del: async () => { throw new Error("x"); },
++    };
++    const storageQuebrado = {
++      length: 1,
++      key: () => { throw new Error("storage negado"); },
++      removeItem: () => { throw new Error("storage negado"); },
++    };
++    await expect(limparDadosLocais({ idb: quebrado, local: storageQuebrado, session: storageQuebrado })).resolves.toBeDefined();
++  });
++});
++
++describe("fluxo de saída", () => {
++  function deps(over: Partial<DependenciasSaida> = {}) {
++    const ordem: string[] = [];
++    const d: DependenciasSaida = {
++      drenarFila: async () => void ordem.push("drenar"),
++      temPendencias: async () => false,
++      confirmar: () => (ordem.push("confirmar"), true),
++      encerrarSessao: async () => void ordem.push("sessao"),
++      esquecerFilaEmMemoria: () => void ordem.push("esquecer"),
++      limparDadosLocais: async () => void ordem.push("limpar"),
++      ...over,
++    };
++    return { d, ordem };
++  }
++
++  test("caminho normal: tenta enviar, encerra a sessão e apaga os dados locais", async () => {
++    const { d, ordem } = deps();
++    expect(await executarSaida(d)).toBe("saiu");
++    expect(ordem).toEqual(["drenar", "sessao", "esquecer", "limpar"]);
++  });
++
++  test("com lançamentos pendentes pergunta antes; se a pessoa desistir, não sai nem apaga nada", async () => {
++    let msg = "";
++    const { d, ordem } = deps({ temPendencias: async () => true, confirmar: (m) => ((msg = m), false) });
++    expect(await executarSaida(d)).toBe("cancelado");
++    expect(msg).toBe(MENSAGEM_PENDENCIAS);
++    expect(ordem).toEqual(["drenar"]);
++  });
++
++  test("com pendências e confirmação, sai e descarta", async () => {
++    const { d, ordem } = deps({ temPendencias: async () => true });
++    expect(await executarSaida(d)).toBe("saiu");
++    expect(ordem).toContain("limpar");
++  });
++
++  test("rede ruim não prende o logout: tempo limite no envio, e falha no encerramento da sessão não impede a limpeza", async () => {
++    const { d, ordem } = deps({
++      drenarFila: () => new Promise<void>(() => {}), // nunca termina
++      encerrarSessao: async () => { throw new Error("sem rede"); },
++    });
++    expect(await executarSaida(d, 20)).toBe("saiu");
++    expect(ordem).toEqual(["esquecer", "limpar"]);
++  });
++});
+diff --git a/tests/seguranca-pacote-c.test.ts b/tests/seguranca-pacote-c.test.ts
+new file mode 100644
+index 0000000..569940f
+--- /dev/null
++++ b/tests/seguranca-pacote-c.test.ts
+@@ -0,0 +1,181 @@
++import { describe, expect, test } from "bun:test";
++import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
++import { join, relative } from "node:path";
++import { spawnSync } from "node:child_process";
++
++const RAIZ = join(import.meta.dir, "..");
++const ler = (p: string) => readFileSync(join(RAIZ, p), "utf8");
++
++function arquivos(dir: string, ext = /\.(ts|tsx|js|md|sql|json|txt)$/): string[] {
++  const abs = join(RAIZ, dir);
++  if (!existsSync(abs)) return [];
++  const out: string[] = [];
++  for (const nome of readdirSync(abs)) {
++    const p = join(abs, nome);
++    if (statSync(p).isDirectory()) out.push(...arquivos(relative(RAIZ, p), ext));
++    else if (ext.test(nome)) out.push(relative(RAIZ, p));
++  }
++  return out;
++}
++const CODIGO = [...arquivos("src"), ...arquivos("public"), ...arquivos("db"), ...arquivos("supabase")];
++
++describe("IA interna removida", () => {
++  test("arquivos da IA interna não existem mais", () => {
++    for (const p of [
++      "src/lib/ai-parse.functions.ts",
++      "src/lib/ai.functions.ts",
++      "src/lib/ai-gateway.server.ts",
++      "src/lib/coach.functions.ts",
++      "src/routes/coach.tsx",
++      "src/components/finance/VoiceCapture.tsx",
++      "src/lib/api/example.functions.ts",
++    ]) expect(existsSync(join(RAIZ, p))).toBe(false);
++  });
++
++  test("nenhuma referência a Gemini ou ao gateway de IA no código", () => {
++    const proibido = /gemini|generativelanguage|GEMINI_API_KEY|lovableAiChat|ai-gateway/i;
++    const achados = CODIGO.filter((p) => proibido.test(ler(p)));
++    expect(achados).toEqual([]);
++  });
++
++  test("menu, tela do Ano e árvore de rotas não apontam mais para /coach", () => {
++    for (const p of ["src/components/layout/AppShell.tsx", "src/routes/ano.tsx", "src/routeTree.gen.ts", "src/routes/mes.$mes.tsx"]) {
++      expect(ler(p)).not.toMatch(/\/coach|Consultor IA|VoiceCapture/);
++    }
++  });
++});
++
++describe("funções do servidor fechadas", () => {
++  test("não existe nenhuma server function aberta (createServerFn) no app", () => {
++    const achados = arquivos("src").filter((p) => ler(p).includes("createServerFn("));
++    expect(achados).toEqual([]);
++  });
++
++  test("só rotas de API de agentes, MCP e páginas públicas de manual têm handlers de servidor", () => {
++    const comServidor = arquivos("src/routes").filter((p) => /\bserver:\s*\{/.test(ler(p)));
++    const permitido = /api\.agent\..+\.ts$|api\.mcp\.ts$|llms\[\.\]txt\.ts$|\/agentes\.ts$/;
++    expect(comServidor.filter((p) => !permitido.test(p))).toEqual([]);
++    expect(comServidor.length).toBeGreaterThan(10);
++  });
++
++  test("cada rota /api/agent só delega para handlers.server (sem lógica própria)", () => {
++    for (const p of arquivos("src/routes").filter((x) => /api\.agent\./.test(x))) {
++      const t = ler(p);
++      expect(t).toContain("@/lib/agent/handlers.server");
++      expect(t).not.toMatch(/createClient|fetch\(|supabase/);
++    }
++  });
++
++  test("todo handler de agente passa por runAgent (chave obrigatória + limite de chamadas); o MCP exige chave", () => {
++    const t = ler("src/lib/agent/handlers.server.ts");
++    const blocos = t.split(/\nexport (?:const|async function) /).slice(1);
++    const handlers = blocos.filter((b) => b.startsWith("handle"));
++    expect(handlers.length).toBeGreaterThanOrEqual(15);
++    for (const b of handlers) {
++      if (b.startsWith("handleMcp")) {
++        expect(b).toContain("extractKey(request)");
++        expect(b).toContain("chave_ausente");
++        expect(b).toContain("checkRate(");
++      } else {
++        expect(b).toContain("runAgent(");
++      }
++    }
++    const http = ler("src/lib/agent/http.ts");
++    expect(http).toContain("chave_ausente");
++    expect(http).toContain("checkRate(");
++  });
++
++  test("código do app nunca usa a chave service_role", () => {
++    const achados = arquivos("src").filter((p) => /SERVICE_ROLE/.test(ler(p)));
++    expect(achados).toEqual([]);
++  });
++});
++
++describe("segredos fora do repositório", () => {
++  test(".env não está versionado e o .gitignore protege .env e .env.*", () => {
++    const g = ler(".gitignore");
++    expect(g).toMatch(/^\.env$/m);
++    expect(g).toMatch(/^\.env\.\*$/m);
++    expect(g).toMatch(/^!\.env\.example$/m);
++    const r = spawnSync("git", ["ls-files", "--", ".env"], { cwd: RAIZ, encoding: "utf8" });
++    if (r.status === 0) expect(r.stdout.trim()).toBe("");
++  });
++
++  test(".env.example documenta as variáveis e não tem valor real", () => {
++    const t = ler(".env.example");
++    const vars = t.split("\n").filter((l) => /^[A-Z_]+=/.test(l)).map((l) => l.split("=")[0]);
++    expect(vars).toEqual(expect.arrayContaining(["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_AUTH_HUB_URL"]));
++    expect(t).not.toMatch(/eyJ[A-Za-z0-9_-]{10}|AIza|sk-[A-Za-z0-9]{10}|\$aact_|[a-z0-9]{20}\.supabase\.co/);
++    expect(t).not.toMatch(/GEMINI/);
++  });
++
++  test("nenhum token, JWT ou chave de API em arquivo versionado", () => {
++    const padroes = [
++      /eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}/, // JWT
++      /AIza[0-9A-Za-z_-]{20,}/,
++      /\$aact_[0-9A-Za-z_-]{20,}/,
++      /sk-[A-Za-z0-9]{24,}/,
++      /ffk_[0-9a-f]{64}/, // chave de agente completa
++    ];
++    const achados: string[] = [];
++    for (const p of [...CODIGO, ".env.example", "README.md"]) {
++      if (!existsSync(join(RAIZ, p))) continue;
++      const t = ler(p);
++      for (const re of padroes) if (re.test(t)) achados.push(`${p} (${re.source.slice(0, 12)})`);
++    }
++    expect(achados).toEqual([]);
++  });
++});
++
++describe("Edge Functions versionadas", () => {
++  const F = (n: string) => ler(`supabase/functions/${n}/index.ts`);
++
++  test("as quatro funções do Asaas estão no Git", () => {
++    for (const n of ["asaas-checkout", "asaas-cancel-sub", "asaas-customer", "asaas-webhook"]) {
++      expect(existsSync(join(RAIZ, `supabase/functions/${n}/index.ts`))).toBe(true);
++      expect(existsSync(join(RAIZ, `supabase/functions/${n}/deno.json`))).toBe(true);
++    }
++  });
++  test("funções chamadas pelo usuário exigem token e admin do workspace", () => {
++    for (const n of ["asaas-checkout", "asaas-cancel-sub", "asaas-customer"]) {
++      const t = F(n);
++      expect(t).toContain("verifySupabaseToken(req)");
++      expect(t).toContain("verifyWorkspaceAdmin(");
++      expect(t).toMatch(/status: 401/);
++      expect(t).toMatch(/status: 403/);
++    }
++  });
++  test("checkout: preço vem do servidor, nunca do cliente", () => {
++    const t = F("asaas-checkout");
++    expect(t).toContain("PRICING[workspace.plano_atual]");
++    expect(t).not.toMatch(/const \{[^}]*\bvalue\b[^}]*\} = JSON\.parse/);
++  });
++  test("webhook versionado valida o token; a proposta acrescenta idempotência", () => {
++    expect(F("asaas-webhook")).toContain("asaas-access-token");
++    const p = ler("supabase/propostas/asaas-webhook/index.ts");
++    expect(p).toContain("tokenConfere(");
++    expect(p).toContain("asaas_webhook_eventos");
++    expect(p).toContain("23505");
++    expect(p).not.toMatch(/error\.message\s*,\s*\{\s*status/);
++    expect(ler("db/20261218_asaas_webhook_eventos.sql")).toMatch(/create table if not exists/i);
++    expect(ler("db/20261218_asaas_webhook_eventos.sql")).toMatch(/enable row level security/i);
++  });
++});
++
++describe("saída segura e dados locais", () => {
++  test("Sair e a tela de assinatura usam a saída que limpa dados do aparelho", () => {
++    expect(ler("src/components/layout/UserMenu.tsx")).toContain("sairDoFinanceiro()");
++    const menu = ler("src/components/layout/UserMenu.tsx");
++    const botaoSair = menu.slice(menu.indexOf("const handleLogout"), menu.indexOf("return (\n    <DropdownMenu>"));
++    expect(botaoSair).toContain("sairDoFinanceiro()");
++    expect(botaoSair).not.toContain("signOut"); // o logout manual nunca sai "pela metade"
++    expect(ler("src/components/auth/AuthGuard.tsx")).toContain("sairDoFinanceiro()");
++    expect(ler("src/components/auth/AuthGuard.tsx")).toContain("limparDadosLocaisDoNavegador");
++  });
++  test("nomes de chave locais não divergem entre a limpeza e quem grava", () => {
++    expect(ler("src/lib/offline/snapshot.ts")).toContain("PREFIXO_SNAPSHOT");
++    expect(ler("src/lib/offline/outbox.ts")).toContain("CHAVE_FILA_OUTBOX");
++    expect(ler("src/components/auth/AuthGuard.tsx")).toContain("CHAVE_ACESSO_LIBERADO");
++    expect(ler("src/lib/finance/store.tsx")).toContain("focofinanceiro:ano:");
++  });
++});
+diff --git a/tests/session-cookie.test.ts b/tests/session-cookie.test.ts
+new file mode 100644
+index 0000000..f7a8b68
+--- /dev/null
++++ b/tests/session-cookie.test.ts
+@@ -0,0 +1,97 @@
++import { describe, expect, test } from "bun:test";
++import {
++  COMPARTILHADO_MAX_AGE_SEGUNDOS,
++  FLAG_COOKIE_MIGRADO,
++  SESSAO_MAX_AGE_SEGUNDOS,
++  migrarCookieSessaoLegado,
++  montarCookieEscrita,
++  montarCookieRemocao,
++} from "@/lib/session-cookie";
++
++const PROD = { hostname: "financeiro.vexodev.com.br", protocol: "https:" };
++const LOCAL = { hostname: "localhost", protocol: "http:" };
++
++describe("cookie de sessão do app", () => {
++  test("é só deste site: sem atributo Domain (não vale para outros *.vexodev.com.br)", () => {
++    const c = montarCookieEscrita("sb-x-financeiro-auth-token", "abc", {}, PROD);
++    expect(c).not.toMatch(/domain=/i);
++    expect(c).toContain("path=/");
++  });
++  test("validade de 30 dias (antes era 1 ano)", () => {
++    expect(SESSAO_MAX_AGE_SEGUNDOS).toBe(30 * 24 * 60 * 60);
++    expect(montarCookieEscrita("k", "v", {}, PROD)).toContain(`max-age=${SESSAO_MAX_AGE_SEGUNDOS}`);
++    expect(montarCookieEscrita("k", "v", {}, PROD)).not.toContain("max-age=31536000");
++  });
++  test("Secure em https, SameSite=Lax sempre, sem Secure em localhost", () => {
++    expect(montarCookieEscrita("k", "v", {}, PROD)).toMatch(/SameSite=Lax; secure$/);
++    const l = montarCookieEscrita("k", "v", {}, LOCAL);
++    expect(l).toContain("SameSite=Lax");
++    expect(l).not.toContain("secure");
++  });
++  test("valor é codificado (nada de ; ou espaço vazando para os atributos)", () => {
++    const c = montarCookieEscrita("k", 'a; domain=.evil.com "x"', {}, PROD);
++    expect(c.startsWith("k=a%3B%20domain%3D.evil.com%20%22x%22;")).toBe(true);
++  });
++});
++
++describe("cookie compartilhado do login central", () => {
++  test("continua no domínio dos apps Vexo, como o hub define", () => {
++    const c = montarCookieEscrita("sb-x-auth-token", "v", { escopo: "compartilhado" }, PROD);
++    expect(c).toContain("domain=.vexodev.com.br;");
++    expect(c).toContain(`max-age=${COMPARTILHADO_MAX_AGE_SEGUNDOS}`);
++  });
++  test("fora do domínio da Vexo (localhost, outro host) não leva Domain", () => {
++    expect(montarCookieEscrita("k", "v", { escopo: "compartilhado" }, LOCAL)).not.toMatch(/domain=/);
++    expect(montarCookieEscrita("k", "v", { escopo: "compartilhado" }, { hostname: "exemplo.com", protocol: "https:" })).not.toMatch(/domain=/);
++  });
++  test("remoção respeita o escopo", () => {
++    expect(montarCookieRemocao("k", "compartilhado", PROD)).toContain("domain=.vexodev.com.br;");
++    expect(montarCookieRemocao("k", "app", PROD)).not.toMatch(/domain=/);
++    expect(montarCookieRemocao("k", "app", PROD)).toContain("expires=Thu, 01 Jan 1970");
++  });
++});
++
++describe("migração do cookie antigo", () => {
++  function ambiente(valores: Record<string, string>, flag: Record<string, string> = {}) {
++    const escritos: string[] = [];
++    return {
++      escritos,
++      flag,
++      args: {
++        chaves: ["sb-x-financeiro-auth-token", "sb-x-financeiro-auth-token-code-verifier"],
++        amb: PROD,
++        cookies: { ler: (k: string) => valores[k] ?? null, escrever: (c: string) => void escritos.push(c) },
++        flag: { getItem: (k: string) => flag[k] ?? null, setItem: (k: string, v: string) => void (flag[k] = v) },
++      },
++    };
++  }
++
++  test("copia a sessão para o cookie só deste site e expira o de domínio inteiro, sem derrubar ninguém", () => {
++    const a = ambiente({ "sb-x-financeiro-auth-token": '{"s":1}' });
++    expect(migrarCookieSessaoLegado(a.args)).toBe(true);
++    expect(a.escritos).toHaveLength(2);
++    expect(a.escritos[0]).toContain("sb-x-financeiro-auth-token=");
++    expect(a.escritos[0]).not.toMatch(/domain=/);
++    expect(decodeURIComponent(a.escritos[0])).toContain('{"s":1}');
++    expect(a.escritos[1]).toContain("domain=.vexodev.com.br;");
++    expect(a.escritos[1]).toContain("expires=Thu, 01 Jan 1970");
++  });
++  test("roda uma vez só por aparelho", () => {
++    const a = ambiente({ "sb-x-financeiro-auth-token": "v" });
++    expect(migrarCookieSessaoLegado(a.args)).toBe(true);
++    expect(a.flag[FLAG_COOKIE_MIGRADO]).toBe("1");
++    a.escritos.length = 0;
++    expect(migrarCookieSessaoLegado(a.args)).toBe(false);
++    expect(a.escritos).toHaveLength(0);
++  });
++  test("sem sessão guardada: não escreve nada", () => {
++    const a = ambiente({});
++    expect(migrarCookieSessaoLegado(a.args)).toBe(false);
++    expect(a.escritos).toHaveLength(0);
++  });
++  test("localStorage indisponível não quebra", () => {
++    const a = ambiente({ "sb-x-financeiro-auth-token": "v" });
++    a.args.flag = { getItem: () => { throw new Error("bloqueado"); }, setItem: () => { throw new Error("bloqueado"); } };
++    expect(() => migrarCookieSessaoLegado(a.args)).not.toThrow();
++  });
++});
