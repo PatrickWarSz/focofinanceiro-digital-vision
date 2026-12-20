@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useEffect, useState } from "react";
+import { useIntegracoes } from "./useIntegracoes";
 import {
   Activity,
   AlertTriangle,
@@ -139,7 +139,7 @@ function useCopiar(onCopiar: IntegracoesViewProps["onCopiar"]) {
   return { estado, copiar };
 }
 
-function ConectarAssistente({
+export function ConectarAssistente({
   origin,
   conectado,
   mostrarTexto,
@@ -299,6 +299,59 @@ function ConectarAssistente({
   );
 }
 
+/** Aviso amarelo: a chave aparece UMA vez e nunca dentro do texto copiável. */
+export function AvisoChaveNova({
+  chaveNova,
+  onFechar,
+  onCopiar,
+}: {
+  chaveNova: ChaveNova;
+  onFechar: () => void;
+  onCopiar: IntegracoesViewProps["onCopiar"];
+}) {
+  const copiarChave = useCopiar(onCopiar);
+  return (
+    <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
+      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
+        <AlertTriangle className="size-4" /> Chave criada: guarde agora
+      </div>
+      <p className="mb-3 text-sm text-amber-900 dark:text-amber-100">
+        Esta é sua chave. Guarde no cofre do seu assistente quando ele pedir. Não cole em conversa nem mande foto
+        dela. Ela aparece só desta vez; se perder, é só trocar por uma nova.
+      </p>
+      <div className="flex items-center gap-2 rounded-md border border-amber-300/60 bg-white px-3 py-2 dark:bg-background">
+        <code className="min-w-0 flex-1 select-all break-all font-mono text-xs">{chaveNova.chave}</code>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 shrink-0 px-4"
+          onClick={() => copiarChave.copiar(chaveNova.chave, "Chave")}
+        >
+          {copiarChave.estado === "copiado" ? (
+            <>
+              <Check className="mr-1.5 size-4" /> Chave copiada!
+            </>
+          ) : (
+            <>
+              <Copy className="mr-1.5 size-4" /> Copiar chave
+            </>
+          )}
+        </Button>
+      </div>
+      {copiarChave.estado === "falhou" && (
+        <p className="mt-2 text-sm text-destructive">
+          Não consegui copiar sozinho. Toque na chave, selecione e copie.
+        </p>
+      )}
+      <div className="mt-3 flex justify-end">
+        <Button type="button" size="sm" variant="ghost" onClick={onFechar}>
+          <Check className="mr-1.5 size-3.5" /> Já guardei
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function NovaChaveDialog({ onGerar }: { onGerar: IntegracoesViewProps["onGerar"] }) {
   const [aberto, setAberto] = useState(false);
   const [nome, setNome] = useState("Meu assistente");
@@ -399,7 +452,6 @@ export function IntegracoesView({
 }: IntegracoesViewProps) {
   const end = enderecos(origin);
   const conectado = chavesDoAssistente(chaves).length > 0;
-  const copiarChave = useCopiar(onCopiar);
   const [revogando, setRevogando] = useState<ChaveAgente | null>(null);
   const ativas = (chaves ?? []).filter((c) => statusChave(c) === "ativa");
   const revogadas = (chaves ?? []).filter((c) => statusChave(c) === "revogada");
@@ -416,46 +468,7 @@ export function IntegracoesView({
       />
 
       {/* Chave recém-criada */}
-      {chaveNova && (
-        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
-          <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-amber-900 dark:text-amber-200">
-            <AlertTriangle className="size-4" /> Chave criada: guarde agora
-          </div>
-          <p className="mb-3 text-sm text-amber-900 dark:text-amber-100">
-            Esta é sua chave. Guarde no cofre do seu assistente quando ele pedir. Não cole em conversa nem mande foto
-            dela. Ela aparece só desta vez; se perder, é só trocar por uma nova.
-          </p>
-          <div className="flex items-center gap-2 rounded-md border border-amber-300/60 bg-white px-3 py-2 dark:bg-background">
-            <code className="min-w-0 flex-1 select-all break-all font-mono text-xs">{chaveNova.chave}</code>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 shrink-0 px-4"
-              onClick={() => copiarChave.copiar(chaveNova.chave, "Chave")}
-            >
-              {copiarChave.estado === "copiado" ? (
-                <>
-                  <Check className="mr-1.5 size-4" /> Chave copiada!
-                </>
-              ) : (
-                <>
-                  <Copy className="mr-1.5 size-4" /> Copiar chave
-                </>
-              )}
-            </Button>
-          </div>
-          {copiarChave.estado === "falhou" && (
-            <p className="mt-2 text-sm text-destructive">
-              Não consegui copiar sozinho. Toque na chave, selecione e copie.
-            </p>
-          )}
-          <div className="mt-3 flex justify-end">
-            <Button type="button" size="sm" variant="ghost" onClick={onFecharChaveNova}>
-              <Check className="mr-1.5 size-3.5" /> Já guardei
-            </Button>
-          </div>
-        </div>
-      )}
+      {chaveNova && <AvisoChaveNova chaveNova={chaveNova} onFechar={onFecharChaveNova} onCopiar={onCopiar} />}
 
       {/* Passo a passo técnico (recolhido) */}
       <details className="group rounded-lg border border-border bg-muted/20 p-4">
@@ -638,83 +651,19 @@ export function IntegracoesView({
 // Container: busca e grava no banco.
 // ---------------------------------------------------------------------------
 export function IntegracoesPanel() {
-  const [chaves, setChaves] = useState<ChaveAgente[] | null>(null);
-  const [atividade, setAtividade] = useState<AtividadeAgente[] | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [chaveNova, setChaveNova] = useState<ChaveNova | null>(null);
-
-  const carregar = useCallback(async () => {
-    try {
-      const [c, a] = await Promise.all([listarChaves(), listarAtividade(15)]);
-      setChaves(c);
-      setAtividade(a);
-      setErro(null);
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não consegui carregar as integrações.");
-    }
-  }, []);
-
-  useEffect(() => {
-    carregar();
-  }, [carregar]);
-
-  const onGerar = async (nome: string, podeLancar: boolean) => {
-    try {
-      const nova = await gerarChave(nome, podeLancar);
-      setChaveNova(nova);
-      toast.success("Chave criada. Copie e guarde agora.");
-      await carregar();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Não consegui gerar a chave.");
-      throw e;
-    }
-  };
-
-  const onRevogar = async (id: string) => {
-    try {
-      await revogarChave(id);
-      toast.success("Chave revogada.");
-      if (chaveNova?.id === id) setChaveNova(null);
-      await carregar();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Não consegui revogar a chave.");
-    }
-  };
-
-  const onConectar = async (opcoes?: { trocar?: boolean }) => {
-    // erros já chegam em português simples; a tela mostra a mensagem no próprio bloco
-    const r = await conectarAssistente(chaves, { gerar: gerarChave, revogar: revogarChave }, opcoes);
-    setChaveNova(r.nova);
-    await carregar();
-    if (r.falhasRevogacao.length > 0) {
-      toast.message("Chave nova criada. Uma chave antiga não saiu da lista: revogue na lista \"Suas chaves\".");
-    } else {
-      toast.success("Pronto! Agora copie o texto e cole na conversa com o seu assistente.");
-    }
-  };
-
-  const onCopiar = async (texto: string, rotulo: string): Promise<boolean> => {
-    const ok = await copiarParaAreaDeTransferencia(
-      texto,
-      typeof navigator !== "undefined" ? navigator.clipboard : null,
-    );
-    if (ok) toast.success(`${rotulo} copiado.`);
-    else toast.error("Não consegui copiar. Selecione o texto e copie manualmente.");
-    return ok;
-  };
-
+  const i = useIntegracoes(15);
   return (
     <IntegracoesView
-      origin={typeof window !== "undefined" ? window.location.origin : "https://financeiro.vexodev.com.br"}
-      chaves={chaves}
-      atividade={atividade}
-      erro={erro}
-      chaveNova={chaveNova}
-      onGerar={onGerar}
-      onConectar={onConectar}
-      onRevogar={onRevogar}
-      onFecharChaveNova={() => setChaveNova(null)}
-      onCopiar={onCopiar}
+      origin={i.origin}
+      chaves={i.chaves}
+      atividade={i.atividade}
+      erro={i.erro}
+      chaveNova={i.chaveNova}
+      onGerar={i.onGerar}
+      onConectar={i.onConectar}
+      onRevogar={i.onRevogar}
+      onFecharChaveNova={i.fecharChaveNova}
+      onCopiar={i.onCopiar}
     />
   );
 }

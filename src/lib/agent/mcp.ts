@@ -10,6 +10,8 @@ import {
   type AgentResult,
 } from "./core";
 import { agentDividas, agentMetas, agentPagarDivida } from "./ops";
+import { agentApagarCategoria, agentCriarCategoria, agentRenomearCategoria } from "./categorias";
+import { agentApagarTransferencia, agentCriarTransferencia, agentListarTransferencias } from "./transferencias";
 import { norm } from "./resolve";
 
 // Servidor MCP (Streamable HTTP, sem sessão, respostas JSON) que expõe as mesmas
@@ -25,6 +27,8 @@ interface Tool {
   description: string;
   inputSchema: Record<string, unknown>;
   somenteLeitura: boolean;
+  /** Apaga ou muda dado existente: o cliente do assistente pode pedir confirmação. */
+  destrutiva?: boolean;
   run(deps: AgentDeps, key: string, args: Args): Promise<AgentResult>;
 }
 
@@ -161,6 +165,117 @@ export const FERRAMENTAS: Tool[] = [
     somenteLeitura: true,
     run: (deps, key) => agentMetas(deps, key),
   },
+  {
+    name: "criar_categoria",
+    description:
+      "Cria uma categoria nova (o que foi comprado ou recebido, ex.: \"Manutenção pessoal\"). Não cria forma de pagamento nem contribuição de meta. Se já existir uma igual no grupo (sem acento nem caixa), devolve a existente na resposta de erro: use essa.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nome: str("Nome da categoria, até 60 caracteres."),
+        grupo: { type: "string", enum: ["entrada", "essencial", "nao_essencial"], description: "entrada = dinheiro que entra; essencial/nao_essencial = gastos." },
+      },
+      required: ["nome", "grupo"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: (deps, key, args) => agentCriarCategoria(deps, key, args),
+  },
+  {
+    name: "renomear_categoria",
+    description:
+      "Muda só o nome de uma categoria. O grupo e todos os lançamentos continuam como estão. Não aceita nome repetido no mesmo grupo.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        categoria: str("Nome ou id da categoria a renomear."),
+        nome: str("Novo nome, até 60 caracteres."),
+      },
+      required: ["categoria", "nome"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      const { categoria, ...resto } = args;
+      if (typeof categoria !== "string" || !categoria.trim()) {
+        throw new AgentError(400, "requisicao_invalida", "Informe a categoria (nome ou id).");
+      }
+      return agentRenomearCategoria(deps, key, categoria, resto);
+    },
+  },
+  {
+    name: "apagar_categoria",
+    description:
+      "Apaga uma categoria. Se ela tiver lançamentos, informe destino (outra categoria do mesmo tipo): os lançamentos são MOVIDOS para lá, nunca apagados. Sem destino e com lançamentos, a operação é recusada e nada é apagado.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        categoria: str("Nome ou id da categoria a apagar."),
+        destino: str("Nome ou id da categoria que recebe os lançamentos. Obrigatório se a categoria tiver lançamentos."),
+      },
+      required: ["categoria"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      const { categoria, destino } = args;
+      if (typeof categoria !== "string" || !categoria.trim()) {
+        throw new AgentError(400, "requisicao_invalida", "Informe a categoria (nome ou id).");
+      }
+      return agentApagarCategoria(deps, key, categoria, typeof destino === "string" ? destino : null);
+    },
+  },
+  {
+    name: "registrar_transferencia",
+    description:
+      "Registra uma transferência entre contas do próprio usuário (ex.: Asaas para Itaú). É NEUTRA: não é entrada nem saída, não aparece no donut nem muda o saldo do mês. Use isto, e não lancar_entrada, para dinheiro que só mudou de conta.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        valor: num("Valor transferido, ex.: 46.54."),
+        conta_origem: str("Conta de onde o dinheiro saiu, ex.: Asaas."),
+        conta_destino: str("Conta para onde o dinheiro foi, ex.: Itaú."),
+        data: str("AAAA-MM-DD. Se omitida, usa hoje (horário de Brasília)."),
+        descricao: str("Descrição curta (até 160 caracteres)."),
+        observacao: str("Observação livre (até 500 caracteres)."),
+        idempotency_key: str("Chave única da mensagem original. Reenviar com a mesma chave não duplica."),
+      },
+      required: ["valor", "conta_origem", "conta_destino", "idempotency_key"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: (deps, key, args) => agentCriarTransferencia(deps, key, args, null),
+  },
+  {
+    name: "consultar_transferencias",
+    description: "Lista as transferências entre contas de um mês (neutras: não entram em entradas nem saídas).",
+    inputSchema: {
+      type: "object",
+      properties: { periodo: str("AAAA-MM. Se omitido, o mês atual.") },
+      additionalProperties: false,
+    },
+    somenteLeitura: true,
+    run: (deps, key, args) =>
+      agentListarTransferencias(deps, key, typeof args.periodo === "string" ? args.periodo : null),
+  },
+  {
+    name: "apagar_transferencia",
+    description: "Apaga uma transferência registrada por engano. Não mexe em nenhum lançamento.",
+    inputSchema: {
+      type: "object",
+      properties: { id: str("Id da transferência (veja consultar_transferencias).") },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      if (typeof args.id !== "string") throw new AgentError(400, "requisicao_invalida", "Informe o id da transferência.");
+      return agentApagarTransferencia(deps, key, args.id);
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -187,7 +302,9 @@ const erroRpc = (id: RpcResponse["id"], code: number, message: string, data?: un
 
 const INSTRUCOES =
   "Operador do FocoFinanceiro. Categoria é o que foi comprado; Pix, Débito e cartão são forma de pagamento. " +
-  "Chame listar_categorias antes de lançar e envie sempre idempotency_key nas gravações. " +
+  "Chame listar_categorias antes de lançar; se faltar a categoria, use criar_categoria. " +
+  "Dinheiro que só mudou de conta própria é registrar_transferencia, nunca entrada. " +
+  "Envie sempre idempotency_key nas gravações. " +
   "Manual completo: /llms.txt.";
 
 /** Processa uma mensagem JSON-RPC. Devolve null para notificações (sem resposta). */
@@ -226,7 +343,7 @@ export async function tratarMensagemMcp(deps: AgentDeps, key: string, msg: RpcRe
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema,
-            annotations: { readOnlyHint: t.somenteLeitura, destructiveHint: false },
+            annotations: { readOnlyHint: t.somenteLeitura, destructiveHint: !!t.destrutiva },
           })),
         },
       };

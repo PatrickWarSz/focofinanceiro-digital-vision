@@ -1,5 +1,5 @@
 import { supabase as supabaseClient } from "@/lib/supabase";
-import { MONTHS, type MonthKey, type FinanceState, type MonthData, type ItemDecisao } from "./types";
+import { MONTHS, type MonthKey, type FinanceState, type MonthData, type ItemDecisao, type Transferencia } from "./types";
 import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
 
 // Mesmo padrão de guard usado no UserMenu.tsx: se as env vars faltarem, falha
@@ -124,6 +124,7 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     snowball,
     dividasLancamentos,
     notas,
+    transferencias,
   ] = await Promise.all([
     supabase.from("finan_categorias").select("*").eq("ativo", true).order("criado_em"),
     supabase.from("finan_cartoes").select("*").eq("ativo", true).order("criado_em"),
@@ -138,11 +139,14 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     // Não filtra por ano: o histórico da dívida atravessa anos, diferente do resto do estado.
     supabase.from("finan_dividas_lancamentos").select("*").order("data_lancamento"),
     supabase.from("finan_mes_notas").select("*").eq("ano", ano),
+    // Antes de rodar a migração das transferências a tabela não existe: o erro só é registrado
+    // (veja o laço abaixo) e a lista fica vazia, sem derrubar o resto do estado.
+    supabase.from("finan_transferencias").select("*").gte("data", `${ano}-01-01`).lte("data", `${ano}-12-31`).order("data"),
   ]);
 
   for (const [label, res] of Object.entries({
     categorias, cartoes, faturaInicial, estimativas, transacoes,
-    faturas, contribuicoes, recorrencias, metas, snowball, dividasLancamentos, notas,
+    faturas, contribuicoes, recorrencias, metas, snowball, dividasLancamentos, notas, transferencias,
   })) {
     if ((res as any).error) console.error(`[finance/api] loadFinanceState:${label}`, (res as any).error);
   }
@@ -185,6 +189,7 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
       totalParcelas: row.total_parcelas ?? undefined,
       valorTotalParcelamento: row.valor_total_parcelamento != null ? Number(row.valor_total_parcelamento) : undefined,
       recurrenceId: row.recurrence_id ?? undefined,
+      origem: row.origem ?? undefined,
     });
 
   }
@@ -216,6 +221,14 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     })),
 
     meses,
+    transferencias: (transferencias.error ? [] : transferencias.data ?? []).map(
+      (r): Transferencia => ({
+        id: r.id, data: r.data, valor: Number(r.valor),
+        contaOrigem: r.conta_origem, contaDestino: r.conta_destino,
+        descricao: r.descricao ?? undefined, observacao: r.observacao ?? undefined,
+        origem: r.origem ?? undefined,
+      }),
+    ),
     recorrencias: (recorrencias.data ?? []).map((r) => ({
       id: r.id, ativo: r.ativo, tipo: r.tipo, categoriaId: r.categoria_id,
       descricao: r.descricao, valor: Number(r.valor), diaDoMes: r.dia_do_mes,
@@ -426,6 +439,20 @@ export const transacoesApi = {
 // ============================================================================
 // Contribuições
 // ============================================================================
+// ============================================================================
+// Transferências entre contas próprias (neutras: fora de entradas, saídas e saldo)
+// ============================================================================
+export const transferenciasApi = {
+  insert: (t: Transferencia) =>
+    supabase.from("finan_transferencias").insert({
+      id: t.id, data: t.data, valor: t.valor,
+      conta_origem: t.contaOrigem, conta_destino: t.contaDestino,
+      descricao: t.descricao ?? null, observacao: t.observacao ?? null,
+      origem: "manual",
+    }),
+  remove: (id: string) => supabase.from("finan_transferencias").delete().eq("id", id),
+};
+
 export const contribuicoesApi = {
   insert: (id: string, ano: number, mes: MonthKey, c: { categoriaId: string; nome: string; estimado: number; valorPosto: number }) =>
     supabase.from("finan_contribuicoes").insert({
@@ -637,7 +664,7 @@ export async function resetAllCloud(): Promise<void> {
     "finan_transacoes", "finan_estimativas", "finan_faturas_cartao",
     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
-    "finan_cartoes", "finan_categorias", "finan_itens_decisao",
+    "finan_cartoes", "finan_categorias", "finan_itens_decisao", "finan_transferencias",
     // Tabela da antiga IA interna: sem uso no app, mas ainda pode ter dados do usuário.
     "finan_coach_memoria",
   ];

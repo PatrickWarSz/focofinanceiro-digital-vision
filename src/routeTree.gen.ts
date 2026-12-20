@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AgentesRouteImport } from './routes/agentes'
 import { Route as AnoRouteImport } from './routes/ano'
+import { Route as AssistenteRouteImport } from './routes/assistente'
 import { Route as CalendarioRouteImport } from './routes/calendario'
 import { Route as CartoesRouteImport } from './routes/cartoes'
 import { Route as CategoriasRouteImport } from './routes/categorias'
@@ -29,8 +30,11 @@ import { Route as ApiAgentDividasRouteImport } from './routes/api.agent.dividas'
 import { Route as ApiAgentLancamentosRouteImport } from './routes/api.agent.lancamentos'
 import { Route as ApiAgentMeRouteImport } from './routes/api.agent.me'
 import { Route as ApiAgentMetasRouteImport } from './routes/api.agent.metas'
+import { Route as ApiAgentTransferenciasRouteImport } from './routes/api.agent.transferencias'
+import { Route as ApiAgentCategoriasIdRouteImport } from './routes/api.agent.categorias.$id'
 import { Route as ApiAgentLancamentosIdRouteImport } from './routes/api.agent.lancamentos.$id'
 import { Route as ApiAgentMesPeriodoRouteImport } from './routes/api.agent.mes.$periodo'
+import { Route as ApiAgentTransferenciasIdRouteImport } from './routes/api.agent.transferencias.$id'
 import { Route as ApiAgentCompromissosIdCancelarRouteImport } from './routes/api.agent.compromissos.$id.cancelar'
 import { Route as ApiAgentCompromissosIdPagarRouteImport } from './routes/api.agent.compromissos.$id.pagar'
 import { Route as ApiAgentDividasIdAjusteRouteImport } from './routes/api.agent.dividas.$id.ajuste'
@@ -50,6 +54,11 @@ const AgentesRoute = AgentesRouteImport.update({
 const AnoRoute = AnoRouteImport.update({
   id: '/ano',
   path: '/ano',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AssistenteRoute = AssistenteRouteImport.update({
+  id: '/assistente',
+  path: '/assistente',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CalendarioRoute = CalendarioRouteImport.update({
@@ -137,6 +146,16 @@ const ApiAgentMetasRoute = ApiAgentMetasRouteImport.update({
   path: '/api/agent/metas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAgentTransferenciasRoute = ApiAgentTransferenciasRouteImport.update({
+  id: '/api/agent/transferencias',
+  path: '/api/agent/transferencias',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAgentCategoriasIdRoute = ApiAgentCategoriasIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiAgentCategoriasRoute,
+} as any)
 const ApiAgentLancamentosIdRoute = ApiAgentLancamentosIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -147,6 +166,12 @@ const ApiAgentMesPeriodoRoute = ApiAgentMesPeriodoRouteImport.update({
   path: '/api/agent/mes/$periodo',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAgentTransferenciasIdRoute =
+  ApiAgentTransferenciasIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => ApiAgentTransferenciasRoute,
+  } as any)
 const ApiAgentCompromissosIdCancelarRoute =
   ApiAgentCompromissosIdCancelarRouteImport.update({
     id: '/$id/cancelar',
@@ -181,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
+  '/assistente': typeof AssistenteRoute
   '/calendario': typeof CalendarioRoute
   '/cartoes': typeof CartoesRoute
   '/categorias': typeof CategoriasRoute
@@ -192,14 +218,17 @@ export interface FileRoutesByFullPath {
   '/painel-decisao': typeof PainelDecisaoRoute
   '/api/mcp': typeof ApiMcpRoute
   '/mes/$mes': typeof MesMesRoute
-  '/api/agent/categorias': typeof ApiAgentCategoriasRoute
+  '/api/agent/categorias': typeof ApiAgentCategoriasRouteWithChildren
   '/api/agent/compromissos': typeof ApiAgentCompromissosRouteWithChildren
   '/api/agent/dividas': typeof ApiAgentDividasRouteWithChildren
   '/api/agent/lancamentos': typeof ApiAgentLancamentosRouteWithChildren
   '/api/agent/me': typeof ApiAgentMeRoute
   '/api/agent/metas': typeof ApiAgentMetasRouteWithChildren
+  '/api/agent/transferencias': typeof ApiAgentTransferenciasRouteWithChildren
+  '/api/agent/categorias/$id': typeof ApiAgentCategoriasIdRoute
   '/api/agent/lancamentos/$id': typeof ApiAgentLancamentosIdRoute
   '/api/agent/mes/$periodo': typeof ApiAgentMesPeriodoRoute
+  '/api/agent/transferencias/$id': typeof ApiAgentTransferenciasIdRoute
   '/api/agent/compromissos/$id/cancelar': typeof ApiAgentCompromissosIdCancelarRoute
   '/api/agent/compromissos/$id/pagar': typeof ApiAgentCompromissosIdPagarRoute
   '/api/agent/dividas/$id/ajuste': typeof ApiAgentDividasIdAjusteRoute
@@ -210,6 +239,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
+  '/assistente': typeof AssistenteRoute
   '/calendario': typeof CalendarioRoute
   '/cartoes': typeof CartoesRoute
   '/categorias': typeof CategoriasRoute
@@ -221,14 +251,17 @@ export interface FileRoutesByTo {
   '/painel-decisao': typeof PainelDecisaoRoute
   '/api/mcp': typeof ApiMcpRoute
   '/mes/$mes': typeof MesMesRoute
-  '/api/agent/categorias': typeof ApiAgentCategoriasRoute
+  '/api/agent/categorias': typeof ApiAgentCategoriasRouteWithChildren
   '/api/agent/compromissos': typeof ApiAgentCompromissosRouteWithChildren
   '/api/agent/dividas': typeof ApiAgentDividasRouteWithChildren
   '/api/agent/lancamentos': typeof ApiAgentLancamentosRouteWithChildren
   '/api/agent/me': typeof ApiAgentMeRoute
   '/api/agent/metas': typeof ApiAgentMetasRouteWithChildren
+  '/api/agent/transferencias': typeof ApiAgentTransferenciasRouteWithChildren
+  '/api/agent/categorias/$id': typeof ApiAgentCategoriasIdRoute
   '/api/agent/lancamentos/$id': typeof ApiAgentLancamentosIdRoute
   '/api/agent/mes/$periodo': typeof ApiAgentMesPeriodoRoute
+  '/api/agent/transferencias/$id': typeof ApiAgentTransferenciasIdRoute
   '/api/agent/compromissos/$id/cancelar': typeof ApiAgentCompromissosIdCancelarRoute
   '/api/agent/compromissos/$id/pagar': typeof ApiAgentCompromissosIdPagarRoute
   '/api/agent/dividas/$id/ajuste': typeof ApiAgentDividasIdAjusteRoute
@@ -240,6 +273,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/agentes': typeof AgentesRoute
   '/ano': typeof AnoRoute
+  '/assistente': typeof AssistenteRoute
   '/calendario': typeof CalendarioRoute
   '/cartoes': typeof CartoesRoute
   '/categorias': typeof CategoriasRoute
@@ -251,14 +285,17 @@ export interface FileRoutesById {
   '/painel-decisao': typeof PainelDecisaoRoute
   '/api/mcp': typeof ApiMcpRoute
   '/mes/$mes': typeof MesMesRoute
-  '/api/agent/categorias': typeof ApiAgentCategoriasRoute
+  '/api/agent/categorias': typeof ApiAgentCategoriasRouteWithChildren
   '/api/agent/compromissos': typeof ApiAgentCompromissosRouteWithChildren
   '/api/agent/dividas': typeof ApiAgentDividasRouteWithChildren
   '/api/agent/lancamentos': typeof ApiAgentLancamentosRouteWithChildren
   '/api/agent/me': typeof ApiAgentMeRoute
   '/api/agent/metas': typeof ApiAgentMetasRouteWithChildren
+  '/api/agent/transferencias': typeof ApiAgentTransferenciasRouteWithChildren
+  '/api/agent/categorias/$id': typeof ApiAgentCategoriasIdRoute
   '/api/agent/lancamentos/$id': typeof ApiAgentLancamentosIdRoute
   '/api/agent/mes/$periodo': typeof ApiAgentMesPeriodoRoute
+  '/api/agent/transferencias/$id': typeof ApiAgentTransferenciasIdRoute
   '/api/agent/compromissos/$id/cancelar': typeof ApiAgentCompromissosIdCancelarRoute
   '/api/agent/compromissos/$id/pagar': typeof ApiAgentCompromissosIdPagarRoute
   '/api/agent/dividas/$id/ajuste': typeof ApiAgentDividasIdAjusteRoute
@@ -271,6 +308,7 @@ export interface FileRouteTypes {
     | '/'
     | '/agentes'
     | '/ano'
+    | '/assistente'
     | '/calendario'
     | '/cartoes'
     | '/categorias'
@@ -288,8 +326,11 @@ export interface FileRouteTypes {
     | '/api/agent/lancamentos'
     | '/api/agent/me'
     | '/api/agent/metas'
+    | '/api/agent/transferencias'
+    | '/api/agent/categorias/$id'
     | '/api/agent/lancamentos/$id'
     | '/api/agent/mes/$periodo'
+    | '/api/agent/transferencias/$id'
     | '/api/agent/compromissos/$id/cancelar'
     | '/api/agent/compromissos/$id/pagar'
     | '/api/agent/dividas/$id/ajuste'
@@ -300,6 +341,7 @@ export interface FileRouteTypes {
     | '/'
     | '/agentes'
     | '/ano'
+    | '/assistente'
     | '/calendario'
     | '/cartoes'
     | '/categorias'
@@ -317,8 +359,11 @@ export interface FileRouteTypes {
     | '/api/agent/lancamentos'
     | '/api/agent/me'
     | '/api/agent/metas'
+    | '/api/agent/transferencias'
+    | '/api/agent/categorias/$id'
     | '/api/agent/lancamentos/$id'
     | '/api/agent/mes/$periodo'
+    | '/api/agent/transferencias/$id'
     | '/api/agent/compromissos/$id/cancelar'
     | '/api/agent/compromissos/$id/pagar'
     | '/api/agent/dividas/$id/ajuste'
@@ -329,6 +374,7 @@ export interface FileRouteTypes {
     | '/'
     | '/agentes'
     | '/ano'
+    | '/assistente'
     | '/calendario'
     | '/cartoes'
     | '/categorias'
@@ -346,8 +392,11 @@ export interface FileRouteTypes {
     | '/api/agent/lancamentos'
     | '/api/agent/me'
     | '/api/agent/metas'
+    | '/api/agent/transferencias'
+    | '/api/agent/categorias/$id'
     | '/api/agent/lancamentos/$id'
     | '/api/agent/mes/$periodo'
+    | '/api/agent/transferencias/$id'
     | '/api/agent/compromissos/$id/cancelar'
     | '/api/agent/compromissos/$id/pagar'
     | '/api/agent/dividas/$id/ajuste'
@@ -359,6 +408,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AgentesRoute: typeof AgentesRoute
   AnoRoute: typeof AnoRoute
+  AssistenteRoute: typeof AssistenteRoute
   CalendarioRoute: typeof CalendarioRoute
   CartoesRoute: typeof CartoesRoute
   CategoriasRoute: typeof CategoriasRoute
@@ -370,12 +420,13 @@ export interface RootRouteChildren {
   PainelDecisaoRoute: typeof PainelDecisaoRoute
   ApiMcpRoute: typeof ApiMcpRoute
   MesMesRoute: typeof MesMesRoute
-  ApiAgentCategoriasRoute: typeof ApiAgentCategoriasRoute
+  ApiAgentCategoriasRoute: typeof ApiAgentCategoriasRouteWithChildren
   ApiAgentCompromissosRoute: typeof ApiAgentCompromissosRouteWithChildren
   ApiAgentDividasRoute: typeof ApiAgentDividasRouteWithChildren
   ApiAgentLancamentosRoute: typeof ApiAgentLancamentosRouteWithChildren
   ApiAgentMeRoute: typeof ApiAgentMeRoute
   ApiAgentMetasRoute: typeof ApiAgentMetasRouteWithChildren
+  ApiAgentTransferenciasRoute: typeof ApiAgentTransferenciasRouteWithChildren
   ApiAgentMesPeriodoRoute: typeof ApiAgentMesPeriodoRoute
 }
 
@@ -400,6 +451,13 @@ declare module '@tanstack/react-router' {
       path: '/ano'
       fullPath: '/ano'
       preLoaderRoute: typeof AnoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/assistente': {
+      id: '/assistente'
+      path: '/assistente'
+      fullPath: '/assistente'
+      preLoaderRoute: typeof AssistenteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/calendario': {
@@ -521,6 +579,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAgentMetasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/agent/transferencias': {
+      id: '/api/agent/transferencias'
+      path: '/api/agent/transferencias'
+      fullPath: '/api/agent/transferencias'
+      preLoaderRoute: typeof ApiAgentTransferenciasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/agent/categorias/$id': {
+      id: '/api/agent/categorias/$id'
+      path: '/$id'
+      fullPath: '/api/agent/categorias/$id'
+      preLoaderRoute: typeof ApiAgentCategoriasIdRouteImport
+      parentRoute: typeof ApiAgentCategoriasRoute
+    }
     '/api/agent/lancamentos/$id': {
       id: '/api/agent/lancamentos/$id'
       path: '/$id'
@@ -534,6 +606,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/agent/mes/$periodo'
       preLoaderRoute: typeof ApiAgentMesPeriodoRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/agent/transferencias/$id': {
+      id: '/api/agent/transferencias/$id'
+      path: '/$id'
+      fullPath: '/api/agent/transferencias/$id'
+      preLoaderRoute: typeof ApiAgentTransferenciasIdRouteImport
+      parentRoute: typeof ApiAgentTransferenciasRoute
     }
     '/api/agent/compromissos/$id/cancelar': {
       id: '/api/agent/compromissos/$id/cancelar'
@@ -572,6 +651,17 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface ApiAgentCategoriasRouteChildren {
+  ApiAgentCategoriasIdRoute: typeof ApiAgentCategoriasIdRoute
+}
+
+const ApiAgentCategoriasRouteChildren: ApiAgentCategoriasRouteChildren = {
+  ApiAgentCategoriasIdRoute: ApiAgentCategoriasIdRoute,
+}
+
+const ApiAgentCategoriasRouteWithChildren =
+  ApiAgentCategoriasRoute._addFileChildren(ApiAgentCategoriasRouteChildren)
 
 interface ApiAgentCompromissosRouteChildren {
   ApiAgentCompromissosIdCancelarRoute: typeof ApiAgentCompromissosIdCancelarRoute
@@ -623,10 +713,25 @@ const ApiAgentMetasRouteWithChildren = ApiAgentMetasRoute._addFileChildren(
   ApiAgentMetasRouteChildren,
 )
 
+interface ApiAgentTransferenciasRouteChildren {
+  ApiAgentTransferenciasIdRoute: typeof ApiAgentTransferenciasIdRoute
+}
+
+const ApiAgentTransferenciasRouteChildren: ApiAgentTransferenciasRouteChildren =
+  {
+    ApiAgentTransferenciasIdRoute: ApiAgentTransferenciasIdRoute,
+  }
+
+const ApiAgentTransferenciasRouteWithChildren =
+  ApiAgentTransferenciasRoute._addFileChildren(
+    ApiAgentTransferenciasRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AgentesRoute: AgentesRoute,
   AnoRoute: AnoRoute,
+  AssistenteRoute: AssistenteRoute,
   CalendarioRoute: CalendarioRoute,
   CartoesRoute: CartoesRoute,
   CategoriasRoute: CategoriasRoute,
@@ -638,12 +743,13 @@ const rootRouteChildren: RootRouteChildren = {
   PainelDecisaoRoute: PainelDecisaoRoute,
   ApiMcpRoute: ApiMcpRoute,
   MesMesRoute: MesMesRoute,
-  ApiAgentCategoriasRoute: ApiAgentCategoriasRoute,
+  ApiAgentCategoriasRoute: ApiAgentCategoriasRouteWithChildren,
   ApiAgentCompromissosRoute: ApiAgentCompromissosRouteWithChildren,
   ApiAgentDividasRoute: ApiAgentDividasRouteWithChildren,
   ApiAgentLancamentosRoute: ApiAgentLancamentosRouteWithChildren,
   ApiAgentMeRoute: ApiAgentMeRoute,
   ApiAgentMetasRoute: ApiAgentMetasRouteWithChildren,
+  ApiAgentTransferenciasRoute: ApiAgentTransferenciasRouteWithChildren,
   ApiAgentMesPeriodoRoute: ApiAgentMesPeriodoRoute,
 }
 export const routeTree = rootRouteImport

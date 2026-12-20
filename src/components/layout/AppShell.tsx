@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   CreditCard,
   Tags,
+  Sparkles,
 } from "lucide-react";
 
 
@@ -173,6 +174,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
             <GroupLabel>Planejamento</GroupLabel>
             <NavLink to="/metas" icon={Target}>Metas</NavLink>
+            <NavLink to="/assistente" icon={Sparkles}>Assistente</NavLink>
             <NavLink to="/dividas" icon={Snowflake}>Bola de Neve</NavLink>
 
 

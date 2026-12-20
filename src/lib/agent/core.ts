@@ -96,7 +96,7 @@ export async function agentMe(deps: AgentDeps, key: string): Promise<AgentResult
 // ---------------------------------------------------------------------------
 // GET /api/agent/categorias
 // ---------------------------------------------------------------------------
-const USO: Record<CategoriaRef["grupo"], string> = {
+export const USO: Record<CategoriaRef["grupo"], string> = {
   entrada: "Categoria de ENTRADA: use em lançamentos tipo=entrada.",
   essencial: "Categoria de saída essencial: use em lançamentos tipo=saida.",
   nao_essencial: "Categoria de saída não essencial: use em lançamentos tipo=saida.",
@@ -131,10 +131,51 @@ export function parsePeriodo(periodo: string): { ano: number; mes: MonthKey } {
   return { ano: Number(m[1]), mes: numberToMonthKey(Number(m[2])) };
 }
 
+export const NOTA_TRANSFERENCIA =
+  "Transferência entre contas próprias é neutra: não entra em entradas, saídas, categorias, donut nem no saldo do mês.";
+
+export interface TransferenciaOut {
+  id: string;
+  data: string;
+  valor: number;
+  conta_origem: string;
+  conta_destino: string;
+  descricao: string | null;
+  observacao: string | null;
+  origem: string;
+}
+
+/** Transferências de um ano (já normalizadas). Só a chave com permissão de leitura chega aqui. */
+export async function transferenciasDoAno(deps: AgentDeps, key: string, ano: number): Promise<TransferenciaOut[]> {
+  const rows = await chamar<Array<Record<string, unknown>>>(deps, "finan_agent_transferencias", { p_key: key, p_ano: ano });
+  if (!Array.isArray(rows)) return [];
+  return rows.map((r) => ({
+    id: String(r.id),
+    data: String(r.data),
+    valor: Number(r.valor),
+    conta_origem: String(r.conta_origem),
+    conta_destino: String(r.conta_destino),
+    descricao: (r.descricao as string | null) ?? null,
+    observacao: (r.observacao as string | null) ?? null,
+    origem: String(r.origem ?? "manual"),
+  }));
+}
+
 export async function agentMes(deps: AgentDeps, key: string, periodo: string): Promise<AgentResult> {
   const { ano, mes } = parsePeriodo(periodo);
   const state = await carregarEstado(deps, key, ano);
-  return { status: 200, body: mesCompleto(state, mes) };
+  const body: Record<string, unknown> = { ...mesCompleto(state, mes) };
+  // Transferências aparecem à parte e NÃO entram em nenhum total acima. Se o banco ainda não
+  // recebeu a migração das transferências, o mês continua funcionando sem elas.
+  try {
+    const mm = periodo.slice(5, 7);
+    const lista = (await transferenciasDoAno(deps, key, ano)).filter((t) => t.data.slice(5, 7) === mm);
+    body.transferencias = lista;
+    body.transferencias_nota = NOTA_TRANSFERENCIA;
+  } catch (e) {
+    if (!(e instanceof AgentError && e.status === 502)) throw e;
+  }
+  return { status: 200, body };
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +248,9 @@ export function statusDoCodigo(codigo: string): number {
     codigo === "divida_ja_quitada" ||
     codigo === "compromisso_ja_pago" ||
     codigo === "compromisso_cancelado" ||
-    codigo === "lancamento_vinculado"
+    codigo === "lancamento_vinculado" ||
+    codigo === "categoria_duplicada" ||
+    codigo === "categoria_com_lancamentos"
   ) {
     return 409;
   }

@@ -17,6 +17,7 @@ import type {
   MonthData,
   MonthKey,
   Transaction,
+  Transferencia,
   Contribution,
   Recurrence,
   Goal,
@@ -32,6 +33,7 @@ import {
   loadFinanceState,
   loadMonthEstimates,
   dividaLancamentosApi,
+  transferenciasApi,
   resetAllCloud,
   type DividaLancamentoRow,
 } from "./api";
@@ -226,6 +228,10 @@ interface Ctx {
   addTransaction: (mes: MonthKey, t: Omit<Transaction, "id">) => void;
   updateTransaction: (mes: MonthKey, id: string, patch: Partial<Transaction>) => void;
   removeTransaction: (mes: MonthKey, id: string, modo?: "apenasEsta" | "todasFuturas") => void;
+
+  // Transferências entre contas próprias (neutras). Devolvem false se não conseguiu salvar.
+  addTransferencia: (t: Omit<Transferencia, "id" | "origem">) => Promise<boolean>;
+  removeTransferencia: (id: string) => Promise<boolean>;
 
   // Contribuições
   addContribution: (mes: MonthKey, c: Omit<Contribution, "id">) => void;
@@ -717,6 +723,38 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           };
         });
         sync(transacoesApi.remove(id), "removeTransaction");
+      },
+
+      // ---------------- Transferências entre contas ----------------
+      // Gravadas direto (sem fila offline): a pessoa precisa saber na hora se salvou.
+      addTransferencia: async (t) => {
+        const nova: Transferencia = { ...t, id: crypto.randomUUID(), origem: "manual" };
+        _setState((s) => ({ ...s, transferencias: [...(s.transferencias ?? []), nova] }));
+        try {
+          const { error } = await transferenciasApi.insert(nova);
+          if (error) throw error;
+          return true;
+        } catch (e) {
+          console.error("[finance/store] addTransferencia", e);
+          _setState((s) => ({ ...s, transferencias: (s.transferencias ?? []).filter((x) => x.id !== nova.id) }));
+          toast.error("Não consegui salvar a transferência. Confira a internet e tente de novo.");
+          return false;
+        }
+      },
+      removeTransferencia: async (id) => {
+        const antiga = (state.transferencias ?? []).find((x) => x.id === id);
+        if (!antiga) return false;
+        _setState((s) => ({ ...s, transferencias: (s.transferencias ?? []).filter((x) => x.id !== id) }));
+        try {
+          const { error } = await transferenciasApi.remove(id);
+          if (error) throw error;
+          return true;
+        } catch (e) {
+          console.error("[finance/store] removeTransferencia", e);
+          _setState((s) => ({ ...s, transferencias: [...(s.transferencias ?? []), antiga] }));
+          toast.error("Não consegui remover a transferência. Confira a internet e tente de novo.");
+          return false;
+        }
       },
 
       // ---------------- Contribuições ----------------

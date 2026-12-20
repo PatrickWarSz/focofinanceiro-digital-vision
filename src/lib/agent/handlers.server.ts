@@ -1,4 +1,6 @@
 import { AgentError, agentCategorias, agentCriarLancamento, agentMe, agentMes } from "./core";
+import { agentApagarCategoria, agentCriarCategoria, agentRenomearCategoria } from "./categorias";
+import { agentApagarTransferencia, agentCriarTransferencia, agentListarTransferencias } from "./transferencias";
 import {
   agentAjustarDivida,
   agentApagarLancamento,
@@ -58,6 +60,28 @@ export const handleApagarLancamento = (request: Request, id: string) =>
     const confirmar = ["true", "1", "sim"].includes((query(request).get("confirmar") ?? "").toLowerCase());
     return agentApagarLancamento(createAgentDeps(), key, id, confirmar);
   });
+
+export const handleCriarCategoria = (request: Request) =>
+  runAgent(request, async (key) => agentCriarCategoria(createAgentDeps(), key, await readJsonBody(request)));
+
+export const handleRenomearCategoria = (request: Request, id: string) =>
+  runAgent(request, async (key) => agentRenomearCategoria(createAgentDeps(), key, id, await readJsonBody(request)));
+
+export const handleApagarCategoria = (request: Request, id: string) =>
+  runAgent(request, (key) =>
+    agentApagarCategoria(createAgentDeps(), key, id, query(request).get("destino")),
+  );
+
+export const handleListarTransferencias = (request: Request) =>
+  runAgent(request, (key) => agentListarTransferencias(createAgentDeps(), key, query(request).get("mes")));
+
+export const handleCriarTransferencia = (request: Request) =>
+  runAgent(request, async (key) =>
+    agentCriarTransferencia(createAgentDeps(), key, await readJsonBody(request), idem(request)),
+  );
+
+export const handleApagarTransferencia = (request: Request, id: string) =>
+  runAgent(request, (key) => agentApagarTransferencia(createAgentDeps(), key, id));
 
 export const handleDividas = (request: Request) => runAgent(request, (key) => agentDividas(createAgentDeps(), key));
 

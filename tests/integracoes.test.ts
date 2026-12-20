@@ -212,3 +212,22 @@ describe("copiar", () => {
     expect(await copiarParaAreaDeTransferencia("x", {})).toBe(false);
   });
 });
+
+describe("atividade recente traduz categorias e transferências (Pacote D)", () => {
+  test("nenhuma operação nova aparece como texto técnico", () => {
+    for (const op of ["criar_categoria", "renomear_categoria", "apagar_categoria", "criar_transferencia", "apagar_transferencia", "transferencias"]) {
+      const d = descricaoOperacao(op);
+      expect(d).not.toContain("_");
+      expect(d[0]).toBe(d[0].toUpperCase());
+    }
+    expect(descricaoOperacao("criar_categoria")).toBe("Criou uma categoria");
+    expect(descricaoOperacao("apagar_categoria")).toBe("Apagou uma categoria");
+    expect(descricaoOperacao("criar_transferencia")).toBe("Registrou uma transferência entre contas");
+  });
+  test("recusas novas viram frase em português", () => {
+    for (const c of ["categoria_duplicada", "categoria_com_lancamentos", "destino_incompativel", "destino_nao_encontrado", "nome_e_forma_de_pagamento", "categoria_protegida", "contas_iguais", "transferencia_nao_encontrada", "limite_de_categorias"]) {
+      expect(descricaoCodigo(c)).not.toContain("_");
+    }
+    expect(descricaoCodigo("categoria_com_lancamentos")).toContain("nada foi apagado");
+  });
+});

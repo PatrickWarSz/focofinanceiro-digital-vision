@@ -11,6 +11,7 @@ import {
   Scale,
   CreditCard,
   Tags,
+  Sparkles,
 } from "lucide-react";
 
 
@@ -36,6 +37,7 @@ const PLANEJAMENTO: {
 }[] = [
   { to: "/cartoes", icon: CreditCard, title: "Cartões e faturas", description: "Seus cartões e faturas por mês." },
   { to: "/categorias", icon: Tags, title: "Categorias", description: "Organização de entradas e gastos." },
+  { to: "/assistente", icon: Sparkles, title: "Assistente", description: "Conecte seu assistente e veja o que ele fez." },
   { to: "/calendario", icon: CalendarCheck, title: "Calendário", description: "Contas e vencimentos do mês." },
   { to: "/metas", icon: Target, title: "Metas", description: "Objetivos e aportes mensais." },
   { to: "/dividas", icon: Snowflake, title: "Bola de Neve", description: "Estratégia de quitação de dívidas." },

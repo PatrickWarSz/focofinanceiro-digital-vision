@@ -46,7 +46,9 @@ describe("5 dívidas do Serasa (saldo total R$ 3.963,15), nenhuma com parcela em
           rpc: async (fn) =>
             fn === "finan_agent_me"
               ? { data: { chave: { escopos: ["read"] }, workspace: {} }, error: null }
-              : { data: rowsSerasa(forma), error: null },
+              : fn === "finan_agent_transferencias"
+                ? { data: [], error: null }
+                : { data: rowsSerasa(forma), error: null },
         };
         const mes: any = (await agentMes(deps, "k".repeat(30), "2026-12")).body;
         const me: any = (await agentMe(deps, "k".repeat(30))).body;

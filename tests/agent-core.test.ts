@@ -134,7 +134,7 @@ describe("GET /categorias, /mes, /me", () => {
   });
 
   test("mes valida o período e devolve o planejamento", async () => {
-    const { deps, calls } = fake({ finan_agent_snapshot: () => ok(rowsDezembro()) });
+    const { deps, calls } = fake({ finan_agent_snapshot: () => ok(rowsDezembro()), finan_agent_transferencias: () => ok([]) });
     await expect(agentMes(deps, "k", "2026-13")).rejects.toMatchObject({ status: 400 });
     await expect(agentMes(deps, "k", "dezembro")).rejects.toMatchObject({ status: 400 });
     const r = await agentMes(deps, "k", "2026-12");

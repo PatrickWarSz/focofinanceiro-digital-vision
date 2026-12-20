@@ -252,6 +252,23 @@ export interface MonthData {
 }
 
 
+/**
+ * Transferência entre contas do próprio usuário (ex.: Asaas -> Itaú). É NEUTRA: fica numa
+ * tabela separada dos lançamentos e nenhum cálculo (entradas, saídas, donut, saldo, fatura)
+ * a enxerga. Só aparece na lista de movimentações do mês.
+ */
+export interface Transferencia {
+  id: string;
+  data: string; // AAAA-MM-DD
+  valor: number;
+  contaOrigem: string;
+  contaDestino: string;
+  descricao?: string;
+  observacao?: string;
+  /** "manual" (tela) ou "agente" (assistente). */
+  origem?: string;
+}
+
 export interface FinanceState {
   categorias: Category[];
   cartoes: Card[];
@@ -260,6 +277,8 @@ export interface FinanceState {
   recorrencias: Recurrence[];
   metas: Goal[];
   snowball: SnowballDebt[];
+  /** Opcional: estados antigos (cópia offline, testes) não têm este campo. */
+  transferencias?: Transferencia[];
 }
 
 /**

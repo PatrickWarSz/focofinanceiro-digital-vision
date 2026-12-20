@@ -39,7 +39,7 @@ export function exigirUuid(id: string, nome = "id"): string {
 function problemas(e: z.ZodError) {
   return { problemas: e.issues.map((i) => ({ campo: i.path.join("."), mensagem: i.message })) };
 }
-function lerCorpo<T extends z.ZodTypeAny>(schema: T, corpo: unknown): z.infer<T> {
+export function lerCorpo<T extends z.ZodTypeAny>(schema: T, corpo: unknown): z.infer<T> {
   const r = schema.safeParse(corpo);
   if (!r.success) throw new AgentError(400, "requisicao_invalida", "Corpo da requisição inválido.", problemas(r.error));
   return r.data;
@@ -55,7 +55,7 @@ interface Referencias {
 const referencias = (deps: AgentDeps, key: string) =>
   chamar<Referencias>(deps, "finan_agent_referencias", { p_key: key });
 
-const dinheiroSchema = z.preprocess(
+export const dinheiroSchema = z.preprocess(
   dinheiroPreprocess,
   z
     .number({ invalid_type_error: "valor deve ser um número" })
@@ -63,8 +63,8 @@ const dinheiroSchema = z.preprocess(
     .max(999_999_999, "valor grande demais")
     .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "valor aceita no máximo 2 casas decimais"),
 );
-const dataSchema = z.string().refine(dataValidaAAAAMMDD, "data deve ser uma data válida AAAA-MM-DD");
-const idemSchema = z.string().trim().min(1).max(120);
+export const dataSchema = z.string().refine(dataValidaAAAAMMDD, "data deve ser uma data válida AAAA-MM-DD");
+export const idemSchema = z.string().trim().min(1).max(120);
 
 /** Forma de pagamento em texto (sem cartão) para operações de dívida/compromisso. */
 function formaSemCartao(

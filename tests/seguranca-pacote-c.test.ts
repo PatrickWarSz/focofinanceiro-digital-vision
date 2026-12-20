@@ -13,7 +13,8 @@ function arquivos(dir: string, ext = /\.(ts|tsx|js|md|sql|json|txt)$/): string[]
   for (const nome of readdirSync(abs)) {
     const p = join(abs, nome);
     if (statSync(p).isDirectory()) out.push(...arquivos(relative(RAIZ, p), ext));
-    else if (ext.test(nome)) out.push(relative(RAIZ, p));
+    // Sempre com "/": no Windows relative() devolve "\\", e os padrões abaixo esperam "/".
+    else if (ext.test(nome)) out.push(relative(RAIZ, p).split("\\").join("/"));
   }
   return out;
 }
@@ -35,6 +36,12 @@ describe("IA interna removida", () => {
   test("nenhuma referência a Gemini ou ao gateway de IA no código", () => {
     const proibido = /gemini|generativelanguage|GEMINI_API_KEY|lovableAiChat|ai-gateway/i;
     const achados = CODIGO.filter((p) => proibido.test(ler(p)));
+    expect(achados).toEqual([]);
+  });
+
+  test("nenhuma tela ou rota tem o botão \"Falar / Digitar\" nem o VoiceCapture (resíduo do Pacote C)", () => {
+    const residuo = /Falar\s*\/\s*Digitar|VoiceCapture|voiceOpen|setVoiceOpen/;
+    const achados = [...arquivos("src/routes"), ...arquivos("src/components")].filter((p) => residuo.test(ler(p)));
     expect(achados).toEqual([]);
   });
 

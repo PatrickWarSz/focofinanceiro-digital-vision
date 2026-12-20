@@ -32,7 +32,7 @@ export function norm(s: string): string {
 }
 
 /** "Lazer (cinema, restaurante)" → "lazer": o texto entre parênteses é só exemplo. */
-function baseNome(nome: string): string {
+export function baseNome(nome: string): string {
   return norm(nome.replace(/\(.*?\)/g, " "));
 }
 
@@ -161,7 +161,7 @@ export function resolveCategoria(
     ok: false,
     status: 422,
     codigo: "categoria_nao_encontrada",
-    mensagem: `Não encontrei a categoria "${texto}". Escolha uma da lista ou peça ao usuário para criar a categoria no programa.`,
+    mensagem: `Não encontrei a categoria "${texto}". Escolha uma da lista ou crie a categoria com criar_categoria (POST /api/agent/categorias).`,
     extra: { sugestoes: sugestoes(n, elegiveis), pode_sugerir_criacao: true },
   };
 }

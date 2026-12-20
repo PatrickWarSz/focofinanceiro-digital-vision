@@ -62,7 +62,7 @@ describe("handshake", () => {
 });
 
 describe("tools/list", () => {
-  test("expõe as 7 ferramentas com schema e dicas de leitura", async () => {
+  test("expõe as 13 ferramentas com schema e dicas de leitura", async () => {
     const { deps } = fake({});
     const r: any = await tratarMensagemMcp(deps, "k", msg("tools/list"));
     const nomes = r.result.tools.map((t: any) => t.name);
@@ -74,6 +74,12 @@ describe("tools/list", () => {
       "consultar_dividas",
       "registrar_pagamento_divida",
       "consultar_metas",
+      "criar_categoria",
+      "renomear_categoria",
+      "apagar_categoria",
+      "registrar_transferencia",
+      "consultar_transferencias",
+      "apagar_transferencia",
     ]);
     for (const t of r.result.tools) {
       expect(t.inputSchema.type).toBe("object");
@@ -82,7 +88,7 @@ describe("tools/list", () => {
     const gasto = r.result.tools.find((t: any) => t.name === "lancar_gasto");
     expect(gasto.inputSchema.required).toContain("idempotency_key");
     expect(r.result.tools.find((t: any) => t.name === "consultar_mes").annotations.readOnlyHint).toBe(true);
-    expect(FERRAMENTAS.length).toBe(7);
+    expect(FERRAMENTAS.length).toBe(13);
   });
 });
 
@@ -146,7 +152,7 @@ describe("tools/call", () => {
   });
 
   test("consultar_mes sem período usa o mês atual", async () => {
-    const { deps, calls } = fake({ finan_agent_snapshot: () => ok(rowsDezembro()) });
+    const { deps, calls } = fake({ finan_agent_snapshot: () => ok(rowsDezembro()), finan_agent_transferencias: () => ok([]) });
     const r: any = await tratarMensagemMcp(deps, "k", msg("tools/call", { name: "consultar_mes", arguments: {} }));
     expect(texto(r).periodo).toBe("2026-12");
     expect(calls[0].args.p_ano).toBe(2026);

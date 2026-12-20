@@ -42,4 +42,26 @@ describe("markdown da página pública", () => {
     expect(md).not.toMatch(/serasa|patrick|itaú/i);
     expect(md).toContain("/llms.txt");
   });
+
+  test("o manual documenta toda ferramenta MCP e as operações de categoria e transferência", async () => {
+    const md = readFileSync(new URL("../src/content/manual-agentes.md", import.meta.url), "utf8");
+    const { FERRAMENTAS } = await import("../src/lib/agent/mcp");
+    for (const f of FERRAMENTAS) expect(md).toContain(`\`${f.name}\``);
+    for (const trecho of [
+      "POST /categorias",
+      "PATCH /categorias/{id ou nome}",
+      "DELETE /categorias/{id ou nome}?destino=",
+      "POST /transferencias",
+      "GET /transferencias?mes=",
+      "DELETE /transferencias/{id}",
+      "categoria_com_lancamentos",
+      "categoria_duplicada",
+      "destino_incompativel",
+      "nome_e_forma_de_pagamento",
+      "categoria_protegida",
+      "contas_iguais",
+      "Dinheiro que só mudou de conta",
+      "Apagar categoria nunca apaga lançamento",
+    ]) expect(md).toContain(trecho);
+  });
 });

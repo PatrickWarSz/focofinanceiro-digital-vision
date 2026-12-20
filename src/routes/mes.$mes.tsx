@@ -8,9 +8,11 @@ import { HealthScoreCard } from "@/components/finance/HealthScoreCard";
 import { calcHealthScore } from "@/lib/finance/calculations";
 
 import { TransactionSheet } from "@/components/finance/TransactionSheet";
+import { TransferenciaDialog } from "@/components/finance/TransferenciaDialog";
 import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
-import { periodoKey } from "@/lib/finance/monthMap";
+import { periodoKey, monthKeyToNumber } from "@/lib/finance/monthMap";
+import { contasUsadas, transferenciasDoMes, viaAssistente } from "@/lib/finance/transferencias";
 import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
 import { parcelaDoMes } from "@/lib/finance/debts";
 import { Button } from "@/components/ui/button";
@@ -29,13 +31,13 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { formatBRL } from "@/lib/finance/format";
-import { parseInitialBalance } from "@/lib/finance/initial-balance";
 import {
   Plus,
   Trash2,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  ArrowLeftRight,
   ArrowUpRight,
   ArrowDownRight,
   Pencil,
@@ -838,6 +840,18 @@ function NotesBlock({ mes }: { mes: MonthKey }) {
   );
 }
 
+/** Selo discreto nos lançamentos e transferências criados pelo assistente conectado. */
+function BadgeAssistente() {
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary"
+      title="Lançado pelo seu assistente"
+    >
+      <Sparkles className="size-3" aria-hidden /> via assistente
+    </span>
+  );
+}
+
 /* ---------- Movimentações (lista clean + filtro) ---------- */
 
 function MovimentacoesBlock({
@@ -849,11 +863,12 @@ function MovimentacoesBlock({
   onAdd: () => void;
   onEdit: (t: Transaction) => void;
 }) {
-  const { state, removeTransaction } = useFinance();
+  const { state, removeTransaction, addTransferencia, removeTransferencia } = useFinance();
   const md = state.meses[mes];
   const [filtro, setFiltro] = useState<"todos" | "entrada" | "saida">("todos");
   const [busca, setBusca] = useState("");
   const [catFiltro, setCatFiltro] = useState<string>("todas");
+  const [transferirAberto, setTransferirAberto] = useState(false);
 
   const sorted = useMemo(() => {
     return [...md.transactions]
@@ -867,6 +882,24 @@ function MovimentacoesBlock({
       .sort((a, b) => b.data.localeCompare(a.data));
   }, [md.transactions, filtro, catFiltro, busca]);
 
+  // Transferências entre contas próprias: neutras, só aparecem na lista (nunca nos totais).
+  // Somem quando o filtro é de entradas, de saídas ou de uma categoria, porque não são nada disso.
+  const transferenciasMes = useMemo(() => transferenciasDoMes(state, mes), [state.transferencias, state.ano, mes]);
+  const transferenciasVisiveis = useMemo(() => {
+    if (filtro !== "todos" || catFiltro !== "todas") return [];
+    const q = busca.trim().toLowerCase();
+    return transferenciasMes.filter(
+      (x) => !q || `${x.descricao ?? ""} ${x.contaOrigem} ${x.contaDestino} transferência`.toLowerCase().includes(q),
+    );
+  }, [transferenciasMes, filtro, catFiltro, busca]);
+  const itens = useMemo(() => {
+    const todos: Array<{ tipo: "tx"; t: Transaction } | { tipo: "tr"; x: (typeof transferenciasMes)[number] }> = [
+      ...sorted.map((t) => ({ tipo: "tx" as const, t })),
+      ...transferenciasVisiveis.map((x) => ({ tipo: "tr" as const, x })),
+    ];
+    return todos.sort((a, b) => (b.tipo === "tx" ? b.t.data : b.x.data).localeCompare(a.tipo === "tx" ? a.t.data : a.x.data));
+  }, [sorted, transferenciasVisiveis]);
+
   const catName = (id: string) => state.categorias.find((c) => c.id === id)?.nome ?? "—";
 
   return (
@@ -874,11 +907,28 @@ function MovimentacoesBlock({
       title={`Movimentações (${md.transactions.length})`}
       description="Cada lançamento alimenta automaticamente os totais dos blocos de planejamento."
       action={
-        <Button onClick={onAdd} className="gap-1.5">
-          <Plus className="size-4" /> Novo lançamento
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => setTransferirAberto(true)} className="gap-1.5">
+            <ArrowLeftRight className="size-4" /> Transferência
+          </Button>
+          <Button onClick={onAdd} className="gap-1.5">
+            <Plus className="size-4" /> Novo lançamento
+          </Button>
+        </div>
       }
     >
+      <TransferenciaDialog
+        open={transferirAberto}
+        onOpenChange={setTransferirAberto}
+        ano={state.ano}
+        mesNumero={monthKeyToNumber(mes)}
+        contasSugeridas={contasUsadas(state.transferencias)}
+        onSalvar={async (dados) => {
+          const ok = await addTransferencia(dados);
+          if (ok) toast.success("Transferência registrada. Ela não muda entradas, saídas nem o saldo do mês.");
+          return ok;
+        }}
+      />
       {/* Filtros */}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-md border border-border bg-surface p-0.5">
@@ -918,7 +968,7 @@ function MovimentacoesBlock({
         />
       </div>
 
-      {md.transactions.length === 0 ? (
+      {md.transactions.length === 0 && transferenciasMes.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-surface px-4 py-10 text-center">
           <div className="mb-2 grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
             <Sparkles className="size-5" />
@@ -931,11 +981,55 @@ function MovimentacoesBlock({
             <Plus className="size-4" /> Novo lançamento
           </Button>
         </div>
-      ) : sorted.length === 0 ? (
+      ) : itens.length === 0 ? (
         <EmptyMsg>Nenhum resultado para o filtro atual.</EmptyMsg>
       ) : (
         <ul className="divide-y divide-border">
-          {sorted.map((t) => {
+          {itens.map((item) => {
+            if (item.tipo === "tr") {
+              const x = item.x;
+              return (
+                <li key={`tr-${x.id}`} className="group flex items-center gap-3 py-2.5 transition-colors hover:bg-surface/60">
+                  <div className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+                    <ArrowLeftRight className="size-4" aria-hidden />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium">{x.descricao || "Transferência entre contas"}</span>
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Transferência
+                      </span>
+                      {viaAssistente(x.origem) && <BadgeAssistente />}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                      <span>{new Date(x.data + "T00:00").toLocaleDateString("pt-BR")}</span>
+                      <span aria-hidden>·</span>
+                      <span>
+                        {x.contaOrigem} → {x.contaDestino}
+                      </span>
+                    </div>
+                  </div>
+                  <div
+                    className="num shrink-0 text-right text-sm font-semibold tabular-nums text-muted-foreground"
+                    title="Transferência: não entra em entradas nem saídas"
+                  >
+                    {formatBRL(x.valor)}
+                  </div>
+                  <div className="ml-1 flex shrink-0 gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+                    <button
+                      onClick={async () => {
+                        if (await removeTransferencia(x.id)) toast.success("Transferência removida");
+                      }}
+                      className="rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label="Remover transferência"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            }
+            const t = item.t;
             const isEntrada = t.tipo === "entrada";
             return (
               <li
@@ -969,6 +1063,7 @@ function MovimentacoesBlock({
                         Próx. mês
                       </span>
                     )}
+                    {viaAssistente(t.origem) && <BadgeAssistente />}
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
                     <span>{new Date(t.data + "T00:00").toLocaleDateString("pt-BR")}</span>
@@ -1187,7 +1282,7 @@ function MonthPage() {
         saidaEstimada={s.saidaEstimadaTotal}
         saidaReal={s.saidaRealTotal}
         saldoEstimado={s.saldoEstimado}
-        saldoReal={s.saldoFinalReal}
+        saldoReal={s.saldoReal}
       />
 
       <SaldoInicialCard mes={mes} summary={s} />
@@ -1411,18 +1506,16 @@ function SaldoInicialCard({
   const prevMonthData = prevPeriod.year === anoAtual ? state.meses[prevPeriod.month] : null;
   const prevSummary = prevMonthData ? monthSummary(state, prevPeriod.month) : null;
   const prevSaldoFinal = prevSummary != null
-    ? prevSummary.saldoFinalReal
+    ? (prevMonthData?.saldoInicial ?? 0) + prevSummary.saldoReal
     : null;
 
   const salvar = () => {
-    const val = parseInitialBalance(valorTexto);
-    if (val === null && valorTexto.trim()) {
-      toast.error("Informe um saldo válido, por exemplo -159,48.");
-      return;
-    }
-    patchMonth(mes, { saldoInicial: val });
-    setEditando(false);
-  };
+  const raw = valorTexto.trim().replace(/\./g, "").replace(",", ".");
+  const num = Number(raw);
+  const val = Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
+  patchMonth(mes, { saldoInicial: val != null && val > 0 ? val : null });
+  setEditando(false);
+};
 
   const usarAnterior = () => {
     if (prevSaldoFinal !== null) {
@@ -1444,7 +1537,7 @@ function SaldoInicialCard({
         <div className="flex items-center gap-2">
           <span className="font-semibold text-foreground">Saldo inicial do mês:</span>
           {informado ? (
-            <span className={cn("font-mono text-sm font-semibold", (md.saldoInicial ?? 0) < 0 ? "text-destructive" : "text-primary")}>
+            <span className="font-mono text-sm font-semibold text-primary">
               {formatBRL(md.saldoInicial ?? 0)}
             </span>
           ) : (
@@ -1484,7 +1577,6 @@ function SaldoInicialCard({
         <div className="mt-2.5 flex items-center gap-2 border-t border-border pt-2.5">
           <Input
             type="text"
-            aria-label="Saldo inicial do mês"
             placeholder="0,00"
             value={valorTexto}
             onChange={(e) => setValorTexto(e.target.value)}
@@ -1514,7 +1606,7 @@ function SaldoInicialCard({
           <span className="text-destructive">{formatBRL(summary.saidaRealTotal)}</span>
           <span>(saídas) =</span>
           <span className="font-semibold text-foreground underline decoration-primary/40">
-            {formatBRL(summary.saldoFinalReal)} (saldo final em caixa)
+            {formatBRL((md.saldoInicial ?? 0) + summary.saldoReal)} (saldo final em caixa)
           </span>
         </div>
       )}
