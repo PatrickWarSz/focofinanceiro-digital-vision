@@ -75,3 +75,31 @@ export function textoDaAcao(a: AtividadeAgente): { titulo: string; detalhe: stri
   const detalhe = a.status === "erro" ? descricaoCodigo(a.codigo) ?? "não deu certo" : null;
   return { titulo: descricaoOperacao(a.operacao), detalhe };
 }
+
+export type EstadoDindin = "trabalhando" | "lancando" | "conferindo" | "dormindo" | "comemorando";
+
+/** Sem ação nesse intervalo, o Dindin dorme. */
+export const JANELA_DINDIN_MS = 10 * 60 * 1000;
+
+const LANCAMENTOS = new Set([
+  "criar_lancamento", "criar_compromisso", "criar_transferencia", "pagar_divida",
+  "pagar_compromisso", "contribuir_meta", "registrar_pagamento_fatura",
+]);
+
+/** Só olha a última ação que deu certo. Não lê saldo nem dívida. */
+export function estadoDoDindin(
+  atividade: AtividadeAgente[] | null | undefined,
+  opcoes: { conectado: boolean; metaBatida?: boolean; agora?: Date },
+): EstadoDindin {
+  const { conectado, metaBatida = false, agora = new Date() } = opcoes;
+  if (!conectado) return "dormindo";
+  let ultima: AtividadeAgente | null = null;
+  for (const a of atividade ?? []) {
+    if (a.status !== "ok" || a.operacao.startsWith("chave_")) continue;
+    if (!ultima || Date.parse(a.criadoEm) > Date.parse(ultima.criadoEm)) ultima = a;
+  }
+  if (!ultima || agora.getTime() - Date.parse(ultima.criadoEm) > JANELA_DINDIN_MS) return "dormindo";
+  if (ehConsulta(ultima.operacao) || ultima.operacao === "fatura_pagamentos") return "conferindo";
+  if (ultima.operacao === "contribuir_meta" && metaBatida) return "comemorando";
+  return LANCAMENTOS.has(ultima.operacao) ? "lancando" : "trabalhando";
+}

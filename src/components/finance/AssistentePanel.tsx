@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, CheckCircle2, Sparkles, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { conexaoDoAssistente, historicoDoAssistente, textoDaAcao } from "@/lib/finance/assistente";
+import { conexaoDoAssistente, historicoDoAssistente, textoDaAcao, estadoDoDindin } from "@/lib/finance/assistente";
+import { useFinance } from "@/lib/finance/store";
+import { Dindin } from "./Dindin";
 import { dataHora, tempoRelativo } from "@/lib/finance/integracoes";
 import { AvisoChaveNova, ConectarAssistente, type IntegracoesViewProps } from "./IntegracoesPanel";
 import { useIntegracoes } from "./useIntegracoes";
@@ -25,6 +27,7 @@ export interface AssistenteViewProps {
   erro: string | null;
   chaveNova: IntegracoesViewProps["chaveNova"];
   agora?: Date;
+  metaBatida?: boolean;
   onConectar: IntegracoesViewProps["onConectar"];
   onRevogar: (id: string) => Promise<void>;
   onFecharChaveNova: () => void;
@@ -39,6 +42,7 @@ export function AssistenteView({
   erro,
   chaveNova,
   agora,
+  metaBatida,
   onConectar,
   onRevogar,
   onFecharChaveNova,
@@ -57,6 +61,8 @@ export function AssistenteView({
           {erro}
         </p>
       )}
+
+      <Dindin estado={estadoDoDindin(atividade, { conectado, metaBatida, agora })} />
 
       {/* Estado da conexão */}
       <section aria-labelledby="assistente-estado" className="rounded-xl border border-border bg-card p-5">
@@ -212,12 +218,22 @@ export function AssistenteView({
 
 export function AssistentePanel() {
   const i = useIntegracoes(40);
+  const { state } = useFinance();
+  const { carregar } = i;
+  // Atualiza a atividade enquanto a aba está visível, para o Dindin mudar de estado.
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") carregar();
+    }, 30_000);
+    return () => clearInterval(t);
+  }, [carregar]);
   return (
     <AssistenteView
       origin={i.origin}
       chaves={i.chaves}
       atividade={i.atividade}
       erro={i.erro}
+      metaBatida={state.metas.some((m) => m.alvo > 0 && m.guardado >= m.alvo)}
       chaveNova={i.chaveNova}
       onConectar={i.onConectar}
       onRevogar={i.onRevogar}
