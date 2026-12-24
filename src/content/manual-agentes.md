@@ -41,6 +41,8 @@ Toda resposta é JSON com `ok: true` ou `ok: false` (com `codigo` e `mensagem` e
 9. **Não confie na memória para valores.** Para dizer "falta R$ X em Mercado", use o número que a API devolveu.
 10. **Dinheiro que só mudou de conta do próprio usuário é transferência, não entrada nem saída.** Use `POST /transferencias` (seção 5). Lançar como entrada inflaria as entradas do mês.
 11. **Apagar categoria nunca apaga lançamento.** Se a categoria tem lançamentos, eles precisam ir para outra categoria (`destino`). Mostre ao usuário o que vai acontecer e peça confirmação antes (regra 4).
+12. **Nunca invente o saldo inicial nem o esperado do mês.** Pergunte ao usuário. "Não informado" é diferente de zero.
+13. **Pagamento de fatura de cartão é um registro só** (`POST /cartoes/{cartão}/pagamentos`). Não lance o mesmo pagamento também como lançamento comum: contaria duas vezes nas saídas.
 
 ## 4. Fluxo recomendado ao receber um gasto (texto ou foto de notinha)
 
@@ -64,8 +66,11 @@ Valores são números (`12.5`) ou texto (`"12,50"`), com no máximo 2 casas deci
 | Método e caminho | Para que serve |
 |---|---|
 | `GET /me` | Dados da chave, data de hoje e resumo do mês atual |
-| `GET /categorias` | Categorias com grupo e regra de uso, formas de pagamento e cartões |
+| `GET /categorias` | Categorias com grupo e regra de uso, formas de pagamento, cartões e o `catalogo_opcional` (sugestões que ainda não existem na conta) |
 | `GET /transferencias?mes=2026-12` | Transferências entre contas do mês (neutras: fora de entradas, saídas e saldo) |
+| `GET /saldo-inicial/2026-12` | Saldo inicial do mês (se foi informado) e saldo final em caixa |
+| `GET /planejamento/2026-12` | Esperado do mês por categoria (inclusive as com esperado zero), real e o que falta |
+| `GET /cartoes?mes=2026-12` | Cartões com fechamento, vencimento, limite, fatura do mês, pagamentos e fatura anterior |
 | `GET /mes/2026-12` | Planejamento completo: estimado, real e falta por categoria (entradas, essenciais, não essenciais), fatura dos cartões, dívidas, contribuições, saldo real e estimado, e a lista de lançamentos |
 | `GET /lancamentos?mes=2026-12&categoria=Mercado&tipo=saida` | Lançamentos do mês (filtros opcionais) |
 | `GET /dividas` | Bola de Neve: saldo, parcela, acordo, situação e a dívida foco |
@@ -112,6 +117,7 @@ Você pode criar, renomear e apagar categorias sem o usuário abrir o programa. 
 - O nome tem até 60 caracteres. Não pode repetir um nome do mesmo grupo (sem diferença de acento ou maiúscula: "lazer" repete "Lazer (cinema, restaurante)") nem ser nome de forma de pagamento (Pix, Débito...).
 - Resposta 201: `criada` e `categoria` (`id`, `nome`, `grupo`, `uso`). Se já existir uma igual, vem 409 `categoria_duplicada` com a categoria existente em `categoria`: use essa.
 - Criada a categoria, já dá para lançar nela pelo nome.
+- `GET /categorias` traz também o `catalogo_opcional`: categorias menos comuns (como Condomínio, Plano de saúde ou Pets) que ainda não existem na conta. Se o usuário precisar de uma, crie com `POST /categorias` depois de ele concordar; não crie por conta própria.
 
 **Renomear:** `PATCH /categorias/{id ou nome}` com `{"nome": "Cuidados pessoais"}`. Muda só o nome: o grupo e todos os lançamentos continuam como estavam. Valem as mesmas regras de nome do criar. Se o nome existir em dois grupos, use o `id` (veja `GET /categorias`).
 
@@ -150,6 +156,76 @@ Quando o dinheiro só mudou de uma conta do próprio usuário para outra (por ex
 
 Não use `POST /lancamentos` com `tipo: entrada` para uma transferência.
 
+### Saldo inicial do mês (escopo `write`)
+
+O saldo inicial é quanto havia na conta no dia 1 do mês. Ele entra no **saldo final em caixa**: saldo inicial + entradas reais - saídas reais do mês.
+
+**Consultar:** `GET /saldo-inicial/2026-12`. Devolve `informado`, `saldo_inicial`, `saldo_real_mes` e `saldo_final_real`. Se `informado` for `false`, o saldo ainda não foi informado: pergunte ao usuário, nunca invente nem assuma zero. O `GET /mes/2026-12` também traz `saldo_inicial`, `saldo_inicial_informado` e `saldo_final_real` em `resumo`.
+
+**Ajustar:** `PUT /saldo-inicial/2026-12`
+
+```json
+{ "valor": -159.48 }
+```
+
+- Aceita valor **negativo** (conta no vermelho). Texto no formato brasileiro, como `"-159,48"`, também vale.
+- `null` volta para "não informado", que é diferente de zero. Zero é um valor informado.
+- Até 2 casas decimais. Só o saldo inicial muda: as anotações do mês continuam como estão.
+- Resposta: `ajustado`, `alterado`, `anterior`, `informado`, `saldo_inicial`, `saldo_real_mes` e `saldo_final_real`.
+
+### Planejamento do mês: o esperado (escopo `write`)
+
+O esperado é quanto o usuário planejou receber (categorias de entrada) ou gastar (essencial e não essencial) no mês. As **entradas previstas** são o esperado das categorias de entrada.
+
+**Consultar:** `GET /planejamento/2026-12`. Lista todas as categorias de entrada, essencial e não essencial, inclusive as com esperado zero, com `estimado`, `real` e `falta`, mais os totais em `resumo`.
+
+**Ajustar:** `PUT /planejamento/2026-12`
+
+```json
+{
+  "itens": [
+    { "categoria": "Mercado", "estimado": 900 },
+    { "categoria": "Salário", "estimado": "5.000,00" }
+  ]
+}
+```
+
+- `categoria` por nome ou id; até 100 itens; `estimado` zero ou maior (zero limpa).
+- **Tudo ou nada:** se um item for inválido, nenhum é gravado, e a resposta diz qual item falhou.
+- Formas de pagamento e contribuições de metas não têm esperado por categoria (422 `categoria_sem_planejamento`).
+- Preencha só com valores que o usuário disse ou aprovou. Não invente.
+- Resposta: `ajustado`, `itens` (com `anterior` e `estimado`) e `resumo` recalculado.
+
+### Cartões e faturas (escopo `write`)
+
+**Listar:** `GET /cartoes?mes=2026-12`. Para cada cartão: `dia_fechamento`, `dia_vencimento`, `limite_total`, `limite_usado` e `limite_disponivel` (a mesma conta da tela: usado são as compras do mês no cartão) e a `fatura` do mês com os mesmos campos da tabela "Fatura dos cartões" da tela: `fatura_anterior` (o que vinha de antes), `pago` (pago neste mês), `restante_anterior` (fatura anterior menos o pago), `compras_do_mes` e `total_em_aberto` (o que ainda falta pagar, somando as compras do mês), além da lista `pagamentos`. O `mes_anterior` resume o mês passado.
+
+**Criar:** `POST /cartoes`
+
+```json
+{ "nome": "Cartão Roxo", "dia_fechamento": 3, "dia_vencimento": 10, "limite": 2500 }
+```
+
+Só o `nome` é obrigatório. Não repete nome de cartão que já existe (409 `cartao_duplicado`).
+
+**Editar:** `PATCH /cartoes/{id ou nome}`. Envie só o que muda: `nome`, `dia_fechamento`, `dia_vencimento` ou `limite`. `null` limpa fechamento, vencimento ou limite. Os dias vão de 1 a 31 e o limite é maior que zero.
+
+**Pagar fatura:** `POST /cartoes/{id ou nome}/pagamentos`
+
+```json
+{ "valor": 240, "data": "2026-12-11" }
+```
+
+- `data` é o dia em que o dinheiro saiu (se omitida, hoje, em Brasília). `mes` é o mês em que o pagamento conta, o mesmo mês da coluna "Pago" da tela (se omitido, o mês da `data`). Leva `Idempotency-Key`.
+- É **um registro só**: conta **uma vez** nas saídas do mês e baixa o `restante_anterior` (a fatura anterior daquele mês). Pagamento parcial vale, e vários pagamentos somam.
+- **Nunca lance o mesmo pagamento também como lançamento comum**: contaria duas vezes. Se já existir um lançamento à vista parecido (mesmo valor, falando em "fatura" ou no nome do cartão), a API recusa com 409 `possivel_pagamento_ja_lancado` e **não registra nada**. Apague o lançamento e registre o pagamento, ou repita com `"confirmar_duplicidade": true` só se o usuário disse que é outro pagamento.
+- Se o valor passar do `restante_anterior`, vem o aviso `pagamento_maior_que_o_restante`.
+- Resposta: `criado`, `pagamento`, `avisos`, `cartao` (com a fatura atualizada) e `resumo_mes`.
+
+**Apagar pagamento:** `DELETE /cartoes/{id ou nome}/pagamentos/{id do pagamento}`. O pago e a saída do mês voltam, porque os dois vêm desse registro. Depois de apagar, registrar de novo conta uma vez só.
+
+**Fatura inicial:** `PUT /cartoes/{id ou nome}/fatura-inicial/2026-12` com `{ "valor": 1500 }`. É o ponto de partida do que já se devia antes de usar o programa. Só vale quando o mês anterior não tem fatura rastreada; senão a resposta traz o aviso `fatura_inicial_nao_usada`. Zero limpa.
+
 ### Dívidas (Bola de Neve)
 
 - **Pagar:** `POST /dividas/{id}/pagamento` com `{"valor": 200}` ou `{"quitar": true}`. Opcionais: `data`, `categoria`, `forma_pagamento`, `observacao`. Sem `categoria`, a API usa a categoria de dívida do usuário. Pagamento acima do saldo é recusado (409).
@@ -185,6 +261,14 @@ Não use `POST /lancamentos` com `tipo: entrada` para uma transferência.
 | `grupo_nao_permitido` / `grupo_invalido` (422) | Grupo que a API não cria | Use `entrada`, `essencial` ou `nao_essencial` |
 | `contas_iguais` (422) | Origem e destino são a mesma conta | Uma transferência precisa de duas contas diferentes |
 | `transferencia_nao_encontrada` (404) | Id inexistente | Veja `GET /transferencias` |
+| `periodo_invalido` (400) | Mês fora do formato AAAA-MM | Use `2026-12` |
+| `valor_invalido` (422) | Valor que o banco não aceita (ex.: saldo inicial sem o campo `valor`) | Envie número em reais; para limpar o saldo inicial use `null` |
+| `categoria_sem_planejamento` / `item_duplicado` (422) | Esperado em forma de pagamento ou meta; categoria repetida na lista | Corrija o item indicado em `item`; nada foi gravado |
+| `cartao_nao_encontrado` (404) / `cartao_ambiguo` (422) | Cartão inexistente ou nome que combina com mais de um | Veja `GET /cartoes` e use o `id` |
+| `cartao_duplicado` (409) | Já existe cartão com esse nome | Use o existente (vem em `cartao`) |
+| `dia_invalido` / `limite_invalido` (422) | Dia fora de 1 a 31, ou limite não positivo | Corrija o campo |
+| `possivel_pagamento_ja_lancado` (409) | Já existe um lançamento parecido com este pagamento de fatura; nada foi registrado | Apague o lançamento e registre o pagamento; ou `confirmar_duplicidade: true` se for outro pagamento |
+| `pagamento_nao_encontrado` (404) | Pagamento inexistente para este cartão | Veja `pagamentos` em `GET /cartoes` |
 | `idempotency_key_reutilizada` (409) | A mesma chave foi usada com outros dados | Gere uma chave nova para a operação nova |
 | `confirmacao_necessaria` (409) | Falta confirmar a exclusão | Mostre os `efeitos` ao usuário e peça confirmação |
 | `valor_maior_que_saldo` (409) | Pagamento acima do saldo da dívida | Use `quitar: true` ou o valor do `saldo_atual` |
@@ -227,5 +311,15 @@ Ferramentas:
 | `registrar_transferencia` | Transferência entre contas próprias (`valor`, `conta_origem`, `conta_destino`, `idempotency_key`) |
 | `consultar_transferencias` | Transferências de um mês (`periodo`, opcional) |
 | `apagar_transferencia` | Apaga uma transferência pelo `id` |
+| `consultar_saldo_inicial` | Saldo inicial do mês (se foi informado) e saldo final em caixa |
+| `ajustar_saldo_inicial` | Define o saldo inicial (aceita negativo; `null` = não informado) |
+| `consultar_planejamento` | Esperado do mês por categoria, real e o que falta |
+| `ajustar_planejamento` | Define o esperado de várias categorias de uma vez (tudo ou nada) |
+| `listar_cartoes` | Cartões com limite, fatura do mês, pagamentos e fatura anterior |
+| `criar_cartao` | Cria cartão (`nome`; fechamento, vencimento e limite opcionais) |
+| `editar_cartao` | Corrige nome, fechamento, vencimento ou limite (`null` limpa) |
+| `registrar_pagamento_fatura` | Registra pagamento (total ou parcial) de fatura: um registro só |
+| `apagar_pagamento_fatura` | Apaga um pagamento de fatura pelo `id` |
+| `ajustar_fatura_inicial` | Define a fatura inicial de um cartão em um mês |
 
 As regras das seções 3 a 6 valem igual. Nas ferramentas de gravação, **sempre envie `idempotency_key`** (por exemplo `wa-<id da mensagem>`): o MCP não gera chave sozinho, então um reenvio sem chave pode duplicar. Quando uma ferramenta falha por regra de negócio, o resultado vem com `isError: true` e o mesmo JSON de erro descrito na seção 6.

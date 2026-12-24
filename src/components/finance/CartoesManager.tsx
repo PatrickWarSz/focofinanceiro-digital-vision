@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useFinance, cardInvoiceAtual } from "@/lib/finance/store";
+import { limiteDoCartao } from "@/lib/finance/cartoes";
 import { cartoesApi } from "@/lib/finance/api";
 import { MONTHS, type MonthKey } from "@/lib/finance/types";
 import { Button } from "@/components/ui/button";
@@ -166,11 +167,12 @@ export function CartoesManager() {
             const fatura = faturaDoCard(card);
 
             // Compras reais do mês atual no cartão (usado)
-            const infoMesAtual = cardInvoiceAtual(state, mesAtualKey, card.id);
-            const comprasDoMes = infoMesAtual.novasCompras;
+            // Mesma conta que a API de agentes usa (finance/cartoes.ts): um número só para os dois.
+            const lim = limiteDoCartao(state, mesAtualKey, card.id);
+            const comprasDoMes = lim.limite_usado;
             const limiteTotal = card.limite ?? 0;
-            const limiteDisponivel = limiteTotal > 0 ? Math.max(limiteTotal - comprasDoMes, 0) : null;
-            const pctUso = limiteTotal > 0 ? Math.min(Math.round((comprasDoMes / limiteTotal) * 100), 100) : 0;
+            const limiteDisponivel = lim.limite_disponivel;
+            const pctUso = lim.percentual_uso ?? 0;
 
             // Alerta de vencimento próximo (faltam até 5 dias ou é hoje)
             const diaVenc = card.diaVencimento;

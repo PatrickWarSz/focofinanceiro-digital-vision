@@ -1,5 +1,5 @@
 import { createFileRoute, notFound, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Section } from "@/components/ui-extra/Section";
 import { LedgerHero } from "@/components/finance/LedgerHero";
@@ -13,7 +13,7 @@ import { SmartAlerts } from "@/components/finance/SmartAlerts";
 import { useFinance, monthSummary, cardInvoiceAtual } from "@/lib/finance/store";
 import { periodoKey, monthKeyToNumber } from "@/lib/finance/monthMap";
 import { contasUsadas, transferenciasDoMes, viaAssistente } from "@/lib/finance/transferencias";
-import { MONTHS, type MonthKey, type Transaction } from "@/lib/finance/types";
+import { MONTHS, type FaturaPagamento, type MonthKey, type Transaction } from "@/lib/finance/types";
 import { parcelaDoMes } from "@/lib/finance/debts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -375,8 +375,44 @@ function GastosBlock({
   );
 }
 
+/** Lista dos pagamentos de fatura registrados neste mês (valor, data, de onde veio) com opção de apagar. */
+function PagamentosRegistrados({
+  pagamentos,
+  onApagar,
+}: {
+  pagamentos: FaturaPagamento[] | undefined;
+  onApagar: (id: string) => Promise<boolean>;
+}) {
+  if (!pagamentos || pagamentos.length === 0) return null;
+  return (
+    <div className="mt-2 rounded-md border border-dashed border-border/70 bg-background/60 px-2.5 py-2">
+      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Pagamentos registrados</div>
+      <ul className="space-y-1">
+        {pagamentos.map((p) => (
+          <li key={p.id} className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">{new Date(p.data + "T00:00").toLocaleDateString("pt-BR")}</span>
+            <span className="num font-medium tabular-nums">{formatBRL(p.valor)}</span>
+            {viaAssistente(p.origem) && <BadgeAssistente />}
+            <button
+              type="button"
+              className="ml-auto rounded p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+              aria-label={`Apagar o pagamento de ${formatBRL(p.valor)}`}
+              onClick={async () => {
+                if (!window.confirm(`Apagar este pagamento de ${formatBRL(p.valor)}? O "Pago" e a saída do mês diminuem nesse valor.`)) return;
+                if (await onApagar(p.id)) toast.success("Pagamento apagado");
+              }}
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function CartoesBlock({ mes }: { mes: MonthKey }) {
-  const { state, setInvoicePago, setFaturaInicial } = useFinance();
+  const { state, setInvoicePago, setFaturaInicial, removePagamentoFatura } = useFinance();
   if (state.cartoes.length === 0)
     return (
       <Section title="Fatura dos cartões">
@@ -422,6 +458,10 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
                   <NumberCell value={pago} onChange={(n) => setInvoicePago(mes, card.id, n)} />
                 </div>
               </div>
+              <PagamentosRegistrados
+                pagamentos={state.meses[mes].invoices.find((i) => i.cardId === card.id)?.pagamentos}
+                onApagar={(id) => removePagamentoFatura(mes, card.id, id)}
+              />
             </div>
           );
         })}
@@ -444,7 +484,8 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
               const { inicial, novasCompras, pago, calculado } = cardInvoiceAtual(state, mes, card.id);
               const restanteAnterior = Math.max(inicial - pago, 0);
               return (
-                <tr key={card.id}>
+                <Fragment key={card.id}>
+                <tr>
                   <td className="px-2 py-1 text-sm">{card.nome}</td>
                   <td className="px-1 py-1">
                     {calculado ? (
@@ -466,6 +507,17 @@ function CartoesBlock({ mes }: { mes: MonthKey }) {
                     <MoneyText value={novasCompras} />
                   </td>
                 </tr>
+                {(state.meses[mes].invoices.find((i) => i.cardId === card.id)?.pagamentos?.length ?? 0) > 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-2 pb-2">
+                      <PagamentosRegistrados
+                        pagamentos={state.meses[mes].invoices.find((i) => i.cardId === card.id)?.pagamentos}
+                        onApagar={(id) => removePagamentoFatura(mes, card.id, id)}
+                      />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -1283,6 +1335,8 @@ function MonthPage() {
         saidaReal={s.saidaRealTotal}
         saldoEstimado={s.saldoEstimado}
         saldoReal={s.saldoReal}
+        saldoInicial={s.saldoInicial}
+        saldoFinalReal={s.saldoFinalReal}
       />
 
       <SaldoInicialCard mes={mes} summary={s} />
@@ -1532,7 +1586,7 @@ function SaldoInicialCard({
   const informado = md.saldoInicial != null;
 
   return (
-    <div className="mt-4 rounded-xl border border-border bg-card p-3.5 text-xs shadow-xs">
+    <div id="saldo-inicial" className="mt-4 rounded-xl border border-border bg-card p-3.5 text-xs shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-foreground">Saldo inicial do mês:</span>
@@ -1541,7 +1595,7 @@ function SaldoInicialCard({
               {formatBRL(md.saldoInicial ?? 0)}
             </span>
           ) : (
-            <span className="text-muted-foreground">Não informado (R$ 0,00)</span>
+            <span className="text-muted-foreground">Não informado</span>
           )}
         </div>
 
@@ -1606,7 +1660,7 @@ function SaldoInicialCard({
           <span className="text-destructive">{formatBRL(summary.saidaRealTotal)}</span>
           <span>(saídas) =</span>
           <span className="font-semibold text-foreground underline decoration-primary/40">
-            {formatBRL((md.saldoInicial ?? 0) + summary.saldoReal)} (saldo final em caixa)
+            {formatBRL((md.saldoInicial ?? 0) + summary.saldoReal)} (saldo em caixa)
           </span>
         </div>
       )}

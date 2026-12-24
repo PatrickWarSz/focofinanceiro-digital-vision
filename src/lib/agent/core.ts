@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { catalogoDisponivel } from "../finance/categorias-padrao";
 import { buildFinanceStateFromRows, type FinanceRows } from "../finance/rows";
 import { validFinanceYear } from "../finance/year";
 import type { MonthKey } from "../finance/types";
@@ -71,9 +72,31 @@ export function hojeBrasilia(deps: AgentDeps): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 }
 
+/**
+ * Chama uma função que pode ainda não existir no banco (migração não rodada). Se não existir
+ * (ou a chamada falhar de forma que não seja permissão), devolve null; erros de permissão e de
+ * assinatura continuam subindo, como em qualquer rota.
+ */
+export async function chamarOpcional<T>(deps: AgentDeps, fn: string, args: Record<string, unknown>): Promise<T | null> {
+  let r;
+  try {
+    r = await deps.rpc(fn, args);
+  } catch {
+    return null;
+  }
+  if (r.error) {
+    const code = String((r.error as { code?: string }).code ?? "");
+    if (code === "42501") return chamar<T>(deps, fn, args); // permissão/assinatura: repete para subir o erro certo
+    return null;
+  }
+  return r.data as T;
+}
+
 export async function carregarEstado(deps: AgentDeps, key: string, ano: number) {
   const rows = await chamar<FinanceRows>(deps, "finan_agent_snapshot", { p_key: key, p_ano: ano });
-  return buildFinanceStateFromRows(ano, rows);
+  // Pagamentos de fatura registrados um a um somam ao "pago" de cada fatura (sem a migração, não há nenhum).
+  const pag = await chamarOpcional<FinanceRows["pagamentos_fatura"]>(deps, "finan_agent_fatura_pagamentos", { p_key: key, p_ano: ano });
+  return buildFinanceStateFromRows(ano, { ...rows, pagamentos_fatura: Array.isArray(pag) ? pag : [] });
 }
 
 // ---------------------------------------------------------------------------
@@ -116,6 +139,8 @@ export async function agentCategorias(deps: AgentDeps, key: string): Promise<Age
       cartoes: ref.cartoes,
       regra:
         "Categoria é o que foi comprado (Mercado, Combustível...). Pix, Débito, Dinheiro e cartão são forma de pagamento, em campo separado.",
+      // Sugestões que ainda não existem na conta. Para usar uma, crie com criar_categoria (se o usuário concordar).
+      catalogo_opcional: catalogoDisponivel(ref.categorias).map((i) => ({ nome: i.nome, grupo: i.grupo })),
     },
   };
 }
@@ -250,7 +275,8 @@ export function statusDoCodigo(codigo: string): number {
     codigo === "compromisso_cancelado" ||
     codigo === "lancamento_vinculado" ||
     codigo === "categoria_duplicada" ||
-    codigo === "categoria_com_lancamentos"
+    codigo === "categoria_com_lancamentos" ||
+    codigo === "cartao_duplicado"
   ) {
     return 409;
   }

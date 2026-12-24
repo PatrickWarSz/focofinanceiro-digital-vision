@@ -11,6 +11,8 @@ import {
 } from "./core";
 import { agentDividas, agentMetas, agentPagarDivida } from "./ops";
 import { agentApagarCategoria, agentCriarCategoria, agentRenomearCategoria } from "./categorias";
+import { agentAjustarFaturaInicial, agentApagarPagamentoFatura, agentCartoes, agentCriarCartao, agentEditarCartao, agentRegistrarPagamentoFatura } from "./cartoes";
+import { agentAjustarPlanejamento, agentAjustarSaldoInicial, agentPlanejamento, agentSaldoInicial } from "./saldo";
 import { agentApagarTransferencia, agentCriarTransferencia, agentListarTransferencias } from "./transferencias";
 import { norm } from "./resolve";
 
@@ -247,6 +249,190 @@ export const FERRAMENTAS: Tool[] = [
     },
     somenteLeitura: false,
     run: (deps, key, args) => agentCriarTransferencia(deps, key, args, null),
+  },
+  {
+    name: "consultar_saldo_inicial",
+    description:
+      "Mostra o saldo inicial do mês (o que havia na conta no dia 1), se foi informado, e o saldo final em caixa. Se ainda não foi informado, diz isso: nunca assuma zero.",
+    inputSchema: {
+      type: "object",
+      properties: { periodo: str("AAAA-MM. Se omitido, o mês atual.") },
+      additionalProperties: false,
+    },
+    somenteLeitura: true,
+    run: (deps, key, args) => agentSaldoInicial(deps, key, typeof args.periodo === "string" ? args.periodo : null),
+  },
+  {
+    name: "ajustar_saldo_inicial",
+    description:
+      "Define o saldo inicial do mês. Aceita valor NEGATIVO (conta no vermelho). Envie null para voltar a \"não informado\". Só use um valor que o usuário disse; nunca invente.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        periodo: str("AAAA-MM do mês."),
+        valor: { type: ["number", "null"], description: "Saldo em reais, ex.: -159.48. null = não informado." },
+      },
+      required: ["periodo", "valor"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      if (typeof args.periodo !== "string") throw new AgentError(400, "requisicao_invalida", "Informe o periodo (AAAA-MM).");
+      return agentAjustarSaldoInicial(deps, key, args.periodo, { valor: args.valor });
+    },
+  },
+  {
+    name: "consultar_planejamento",
+    description:
+      "Mostra o esperado (planejado) do mês por categoria, inclusive as categorias com esperado zero, com o real e o que falta, mais os totais do mês.",
+    inputSchema: {
+      type: "object",
+      properties: { periodo: str("AAAA-MM. Se omitido, o mês atual.") },
+      additionalProperties: false,
+    },
+    somenteLeitura: true,
+    run: (deps, key, args) => agentPlanejamento(deps, key, typeof args.periodo === "string" ? args.periodo : null),
+  },
+  {
+    name: "ajustar_planejamento",
+    description:
+      "Define o esperado de uma ou mais categorias do mês (entradas previstas também são categorias de entrada). Zero limpa. Tudo ou nada: se um item for inválido, nenhum é gravado. Só preencha com valores que o usuário aprovou.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        periodo: str("AAAA-MM do mês."),
+        itens: {
+          type: "array",
+          description: "Lista de categorias e valores esperados (máximo 100).",
+          items: {
+            type: "object",
+            properties: { categoria: str("Nome ou id da categoria."), estimado: num("Valor esperado no mês, zero ou maior.") },
+            required: ["categoria", "estimado"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["periodo", "itens"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      if (typeof args.periodo !== "string") throw new AgentError(400, "requisicao_invalida", "Informe o periodo (AAAA-MM).");
+      return agentAjustarPlanejamento(deps, key, args.periodo, { itens: args.itens });
+    },
+  },
+  {
+    name: "listar_cartoes",
+    description:
+      "Lista os cartões com fechamento, vencimento, limite (total, usado e disponível, na mesma conta da tela) e a fatura do mês com os campos da tabela da tela: fatura anterior, pago, restante anterior, compras do mês, total em aberto e os pagamentos registrados.",
+    inputSchema: {
+      type: "object",
+      properties: { periodo: str("AAAA-MM. Se omitido, o mês atual.") },
+      additionalProperties: false,
+    },
+    somenteLeitura: true,
+    run: (deps, key, args) => agentCartoes(deps, key, typeof args.periodo === "string" ? args.periodo : null),
+  },
+  {
+    name: "criar_cartao",
+    description:
+      "Cria um cartão de crédito (nome obrigatório; fechamento, vencimento e limite são opcionais). Não repete nome de cartão que já existe.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nome: str("Nome do cartão, até 60 caracteres."),
+        dia_fechamento: { type: ["integer", "null"], description: "Dia do mês em que a fatura fecha (1 a 31)." },
+        dia_vencimento: { type: ["integer", "null"], description: "Dia do mês em que a fatura vence (1 a 31)." },
+        limite: { type: ["number", "null"], description: "Limite total em reais, maior que zero." },
+      },
+      required: ["nome"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: (deps, key, args) => agentCriarCartao(deps, key, args),
+  },
+  {
+    name: "editar_cartao",
+    description:
+      "Corrige nome, dia de fechamento, dia de vencimento ou limite de um cartão. Só muda o que for enviado; null limpa fechamento, vencimento ou limite.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cartao: str("Nome ou id do cartão."),
+        nome: str("Novo nome."),
+        dia_fechamento: { type: ["integer", "null"], description: "1 a 31, ou null para limpar." },
+        dia_vencimento: { type: ["integer", "null"], description: "1 a 31, ou null para limpar." },
+        limite: { type: ["number", "null"], description: "Reais, maior que zero, ou null para limpar." },
+      },
+      required: ["cartao"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      const { cartao, ...resto } = args;
+      if (typeof cartao !== "string" || !cartao.trim()) throw new AgentError(400, "requisicao_invalida", "Informe o cartão (nome ou id).");
+      return agentEditarCartao(deps, key, cartao, resto);
+    },
+  },
+  {
+    name: "registrar_pagamento_fatura",
+    description:
+      "Registra um pagamento (total ou parcial) de fatura de um cartão. É UM registro só: conta uma vez nas saídas do mês em que foi pago e baixa o restante da fatura anterior desse mês. NÃO lance o mesmo pagamento também como lançamento comum. Se já existir um lançamento parecido, a operação é recusada e nada é registrado.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cartao: str("Nome ou id do cartão."),
+        valor: num("Valor pago, maior que zero."),
+        data: str("AAAA-MM-DD em que o dinheiro saiu. Se omitida, hoje (Brasília)."),
+        mes: str("AAAA-MM do mês em que o pagamento conta (coluna Pago da tela). Se omitido, o mês da data."),
+        idempotency_key: str("Chave única da mensagem original. Reenviar com a mesma chave não duplica."),
+        confirmar_duplicidade: { type: "boolean", description: "Só use true se o usuário confirmou que é outro pagamento." },
+      },
+      required: ["cartao", "valor", "idempotency_key"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    run: (deps, key, args) => {
+      const { cartao, ...resto } = args;
+      if (typeof cartao !== "string" || !cartao.trim()) throw new AgentError(400, "requisicao_invalida", "Informe o cartão (nome ou id).");
+      return agentRegistrarPagamentoFatura(deps, key, cartao, resto, null);
+    },
+  },
+  {
+    name: "apagar_pagamento_fatura",
+    description: "Apaga UM pagamento de fatura (pelo id que vem em listar_cartoes). O pago e a saída do mês voltam, porque os dois vêm desse registro.",
+    inputSchema: {
+      type: "object",
+      properties: { cartao: str("Nome ou id do cartão."), id: str("Id do pagamento.") },
+      required: ["cartao", "id"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      if (typeof args.cartao !== "string" || typeof args.id !== "string") throw new AgentError(400, "requisicao_invalida", "Informe cartao e id do pagamento.");
+      return agentApagarPagamentoFatura(deps, key, args.cartao, args.id);
+    },
+  },
+  {
+    name: "ajustar_fatura_inicial",
+    description:
+      "Define a fatura inicial de um cartão em um mês (o ponto de partida do que já se devia). Só vale quando o mês anterior não tem fatura rastreada; a resposta avisa se o valor não será usado. Zero limpa.",
+    inputSchema: {
+      type: "object",
+      properties: { cartao: str("Nome ou id do cartão."), periodo: str("AAAA-MM do mês."), valor: num("Valor em reais, zero ou maior.") },
+      required: ["cartao", "periodo", "valor"],
+      additionalProperties: false,
+    },
+    somenteLeitura: false,
+    destrutiva: true,
+    run: (deps, key, args) => {
+      if (typeof args.cartao !== "string" || typeof args.periodo !== "string") throw new AgentError(400, "requisicao_invalida", "Informe cartao e periodo (AAAA-MM).");
+      return agentAjustarFaturaInicial(deps, key, args.cartao, args.periodo, { valor: args.valor });
+    },
   },
   {
     name: "consultar_transferencias",

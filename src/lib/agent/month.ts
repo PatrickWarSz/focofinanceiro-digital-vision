@@ -56,6 +56,11 @@ export function resumoDoMes(state: FinanceState, mes: MonthKey) {
     saida_real_total: r2(s.saidaRealTotal),
     saldo_estimado: r2(s.saldoEstimado),
     saldo_real: r2(s.saldoReal),
+    // Saldo inicial: null = não informado (nunca assumido como zero). Saldo final em caixa =
+    // saldo inicial + entradas reais - saídas reais, a mesma conta do destaque da tela.
+    saldo_inicial: s.saldoInicial === null ? null : r2(s.saldoInicial),
+    saldo_inicial_informado: s.saldoInicial !== null,
+    saldo_final_real: r2(s.saldoFinalReal),
     essencial_estimado: r2(s.essencialEstimado),
     nao_essencial_estimado: r2(s.naoEssEstimado),
     fatura_cartoes_estimada: r2(s.cardFaturaEstimada),
@@ -153,4 +158,42 @@ export function mesCompleto(state: FinanceState, mes: MonthKey) {
 
 export function mesDeData(dataISO: string): { ano: number; mes: MonthKey } {
   return { ano: Number(dataISO.slice(0, 4)), mes: numberToMonthKey(Number(dataISO.slice(5, 7))) };
+}
+
+/**
+ * Planejamento (esperado) do mês: TODAS as categorias de entrada, essencial e não essencial,
+ * inclusive as com esperado zero, para o assistente saber o que dá para preencher.
+ * (O GET /mes lista só as que têm esperado ou movimento, como a tela.)
+ */
+export function planejamentoDoMes(state: FinanceState, mes: MonthKey) {
+  const s = monthSummary(state, mes);
+  const md = state.meses[mes];
+  const grupos: Record<string, unknown> = {};
+  for (const g of GRUPOS) {
+    const linhas = state.categorias
+      .filter((c) => c.grupo === g.categoria)
+      .map((c) => {
+        const estimado = md[g.grupo].find((r) => r.categoriaId === c.id)?.estimado ?? 0;
+        const real = s.realPorCategoria(c.id);
+        return { categoria_id: c.id, nome: c.nome, estimado: r2(estimado), real: r2(real), falta: r2(estimado - real) };
+      });
+    const estimado = linhas.reduce((a, l) => a + l.estimado, 0);
+    const real = linhas.reduce((a, l) => a + l.real, 0);
+    grupos[g.chave] = { categorias: linhas, total: { estimado: r2(estimado), real: r2(real), falta: r2(estimado - real) } };
+  }
+  return {
+    periodo: periodoKey(state.ano, mes),
+    ...grupos,
+    resumo: {
+      entrada_estimada: r2(s.entradaEstimada),
+      essencial_estimado: r2(s.essencialEstimado),
+      nao_essencial_estimado: r2(s.naoEssEstimado),
+      fatura_cartoes_estimada: r2(s.cardFaturaEstimada),
+      dividas_estimada: r2(s.dividasEstimado),
+      contribuicoes_estimada: r2(s.contribEstimada),
+      saida_estimada_total: r2(s.saidaEstimadaTotal),
+      saldo_estimado: r2(s.saldoEstimado),
+      saldo_real: r2(s.saldoReal),
+    },
+  };
 }

@@ -62,6 +62,18 @@ describe("markdown da página pública", () => {
       "contas_iguais",
       "Dinheiro que só mudou de conta",
       "Apagar categoria nunca apaga lançamento",
+      "PUT /saldo-inicial/2026-12",
+      "PUT /planejamento/2026-12",
+      "POST /cartoes/{id ou nome}/pagamentos",
+      "PATCH /cartoes/{id ou nome}",
+      "DELETE /cartoes/{id ou nome}/pagamentos/{id do pagamento}",
+      "PUT /cartoes/{id ou nome}/fatura-inicial/2026-12",
+      "possivel_pagamento_ja_lancado",
+      "pagamento_maior_que_o_restante",
+      "restante_anterior",
+      "o mesmo mês da coluna \"Pago\" da tela",
+      "Nunca invente o saldo inicial",
+      "Pagamento de fatura de cartão é um registro só",
     ]) expect(md).toContain(trecho);
   });
 });

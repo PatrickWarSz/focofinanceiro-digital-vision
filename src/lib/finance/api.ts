@@ -1,4 +1,5 @@
 import { supabase as supabaseClient } from "@/lib/supabase";
+import { aplicarPagamentosFatura } from "./faturas";
 import { MONTHS, type MonthKey, type FinanceState, type MonthData, type ItemDecisao, type Transferencia } from "./types";
 import { monthKeyToNumber, numberToMonthKey } from "./monthMap";
 
@@ -125,6 +126,7 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     dividasLancamentos,
     notas,
     transferencias,
+    pagamentosFatura,
   ] = await Promise.all([
     supabase.from("finan_categorias").select("*").eq("ativo", true).order("criado_em"),
     supabase.from("finan_cartoes").select("*").eq("ativo", true).order("criado_em"),
@@ -142,11 +144,13 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     // Antes de rodar a migração das transferências a tabela não existe: o erro só é registrado
     // (veja o laço abaixo) e a lista fica vazia, sem derrubar o resto do estado.
     supabase.from("finan_transferencias").select("*").gte("data", `${ano}-01-01`).lte("data", `${ano}-12-31`).order("data"),
+    // Idem: sem a migração dos cartões a tabela não existe; o erro só é registrado e o "pago" antigo segue valendo.
+    supabase.from("finan_fatura_pagamentos").select("*").eq("ano", ano).order("data"),
   ]);
 
   for (const [label, res] of Object.entries({
     categorias, cartoes, faturaInicial, estimativas, transacoes,
-    faturas, contribuicoes, recorrencias, metas, snowball, dividasLancamentos, notas, transferencias,
+    faturas, contribuicoes, recorrencias, metas, snowball, dividasLancamentos, notas, transferencias, pagamentosFatura,
   })) {
     if ((res as any).error) console.error(`[finance/api] loadFinanceState:${label}`, (res as any).error);
   }
@@ -163,6 +167,8 @@ export async function loadFinanceState(ano: number): Promise<FinanceState> {
     const mes = numberToMonthKey(row.mes);
     meses[mes].invoices.push({ cardId: row.card_id, valorPago: Number(row.valor_pago) });
   }
+  // Pagamentos registrados somam ao "pago" (mesma regra da API, módulo compartilhado).
+  if (!pagamentosFatura.error) aplicarPagamentosFatura(meses, (pagamentosFatura.data ?? []) as never);
   for (const row of contribuicoes.data ?? []) {
     const mes = numberToMonthKey(row.mes);
     meses[mes].contributions.push({
@@ -271,6 +277,38 @@ export const categoriasApi = {
   update: (id: string, patch: Record<string, unknown>) =>
     supabase.from("finan_categorias").update(patch).eq("id", id),
   remove: (id: string) => supabase.from("finan_categorias").update({ ativo: false }).eq("id", id),
+};
+
+// ----------------------------------------------------------------------------
+// Categorias pela TELA, com as MESMAS regras e mensagens da integração: as funções
+// finan_criar/renomear/apagar_categoria usam a mesma implementação interna do assistente
+// (db/20261223_categorias_tela_semente.sql).
+// ----------------------------------------------------------------------------
+export type ResultadoCategoriaTela =
+  | { kind: "ok"; dados: Record<string, any> } // eslint-disable-line @typescript-eslint/no-explicit-any
+  | { kind: "recusa"; codigo: string; mensagem: string }
+  /** A função ainda não existe no banco (migração não rodada): a tela usa o jeito antigo. */
+  | { kind: "indisponivel" };
+
+async function chamarCategoriaTela(fn: string, args: Record<string, unknown>): Promise<ResultadoCategoriaTela> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) {
+    const code = String((error as { code?: string }).code ?? "");
+    if (code === "42883" || code === "PGRST202") return { kind: "indisponivel" };
+    throw error;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = (data ?? {}) as Record<string, any>;
+  if (r.ok === false) return { kind: "recusa", codigo: String(r.codigo ?? ""), mensagem: String(r.mensagem ?? "Não foi possível concluir.") };
+  return { kind: "ok", dados: r };
+}
+
+export const categoriasTelaApi = {
+  criar: (nome: string, grupo: string) => chamarCategoriaTela("finan_criar_categoria", { p_dados: { nome, grupo } }),
+  renomear: (id: string, nome: string) => chamarCategoriaTela("finan_renomear_categoria", { p_id: id, p_dados: { nome } }),
+  apagar: (id: string, destinoId?: string | null) =>
+    chamarCategoriaTela("finan_apagar_categoria", { p_id: id, p_dados: destinoId ? { destino_id: destinoId } : {} }),
+  uso: (id: string) => chamarCategoriaTela("finan_categoria_uso", { p_id: id }),
 };
 
 // ============================================================================
@@ -451,6 +489,17 @@ export const transferenciasApi = {
       origem: "manual",
     }),
   remove: (id: string) => supabase.from("finan_transferencias").delete().eq("id", id),
+};
+
+// ============================================================================
+// Pagamentos de fatura de cartão (um registro por pagamento)
+// ============================================================================
+export const pagamentosFaturaApi = {
+  insert: (p: { id: string; cardId: string; ano: number; mes: MonthKey; data: string; valor: number }) =>
+    supabase.from("finan_fatura_pagamentos").insert({
+      id: p.id, card_id: p.cardId, ano: p.ano, mes: monthKeyToNumber(p.mes), data: p.data, valor: p.valor, origem: "manual",
+    }),
+  remove: (id: string) => supabase.from("finan_fatura_pagamentos").delete().eq("id", id),
 };
 
 export const contribuicoesApi = {
@@ -664,7 +713,7 @@ export async function resetAllCloud(): Promise<void> {
     "finan_transacoes", "finan_estimativas", "finan_faturas_cartao",
     "finan_contribuicoes", "finan_mes_notas", "finan_cartao_fatura_inicial",
     "finan_recorrencias", "finan_metas", "finan_snowball_debts",
-    "finan_cartoes", "finan_categorias", "finan_itens_decisao", "finan_transferencias",
+    "finan_cartoes", "finan_categorias", "finan_itens_decisao", "finan_transferencias", "finan_fatura_pagamentos",
     // Tabela da antiga IA interna: sem uso no app, mas ainda pode ter dados do usuário.
     "finan_coach_memoria",
   ];

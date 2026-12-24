@@ -1,11 +1,13 @@
 import { cn } from "@/lib/utils";
 import { formatBRL } from "@/lib/finance/format";
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { destaqueDoMes } from "@/lib/finance/destaque";
+import { ArrowDownRight, ArrowUpRight, Info } from "lucide-react";
 
 /**
  * Herói do dashboard do mês, tratado como o topo de um extrato:
- * o saldo é o número que importa, entradas/saídas são a régua de
- * como se chegou nele. É o único lugar (junto do relatório anual)
+ * o número grande é o saldo em CAIXA (igual ao banco) quando o saldo inicial foi informado;
+ * o fluxo do mês (entradas − saídas) aparece rotulado como fluxo, e entradas/saídas são a régua
+ * de como se chegou nele. Sem saldo inicial, o destaque se diz "fluxo" e avisa. É o único lugar (junto do relatório anual)
  * que usa o traço serrilhado — o resto da UI fica quieto.
  */
 export function LedgerHero({
@@ -16,6 +18,8 @@ export function LedgerHero({
   saidaReal,
   saldoEstimado,
   saldoReal,
+  saldoInicial,
+  saldoFinalReal,
 }: {
   label: string;
   entradaEstimada: number;
@@ -23,22 +27,25 @@ export function LedgerHero({
   saidaEstimada: number;
   saidaReal: number;
   saldoEstimado: number;
+  /** Fluxo do mês: entradas − saídas (o que antes aparecia como "saldo"). */
   saldoReal: number;
+  saldoInicial: number | null | undefined;
+  /** Saldo em caixa: saldo inicial + fluxo do mês. */
+  saldoFinalReal: number;
 }) {
-  const positivo = saldoReal >= 0;
-  const pctEstimado =
-    saldoEstimado !== 0 ? Math.round((saldoReal / saldoEstimado) * 100) : null;
+  const d = destaqueDoMes({ saldoInicial, saldoReal, saldoFinalReal, saldoEstimado });
+  const positivo = d.valor >= 0;
 
   return (
     <div className="receipt-edge overflow-hidden rounded-lg border border-border bg-card">
       <div className="px-5 pt-6 pb-5 sm:px-7 sm:pt-7">
         <div className="flex items-baseline justify-between gap-3">
           <div className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-            Saldo · {label}
+            {d.rotulo} · {label}
           </div>
-          {pctEstimado !== null && (
+          {d.modo === "fluxo" && d.fluxo.percentualDoEstimado !== null && (
             <div className="num font-mono text-[11px] text-muted-foreground">
-              {pctEstimado}% do estimado
+              {d.fluxo.percentualDoEstimado}% do estimado
             </div>
           )}
         </div>
@@ -50,12 +57,35 @@ export function LedgerHero({
               positivo ? "text-foreground" : "text-destructive",
             )}
           >
-            {formatBRL(saldoReal)}
+            {formatBRL(d.valor)}
           </div>
-          <div className="num pb-1 font-mono text-xs text-muted-foreground">
-            estimado {formatBRL(saldoEstimado)}
-          </div>
+          {d.modo === "fluxo" && (
+            <div className="num pb-1 font-mono text-xs text-muted-foreground">
+              estimado {formatBRL(d.fluxo.estimado)}
+            </div>
+          )}
         </div>
+
+        {d.modo === "caixa" ? (
+          <div className="num mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-mono text-xs text-muted-foreground">
+            <span>
+              {d.fluxo.rotulo}: <strong className="text-foreground">{formatBRL(d.fluxo.valor)}</strong>
+            </span>
+            <span aria-hidden>·</span>
+            <span>estimado {formatBRL(d.fluxo.estimado)}</span>
+            {d.fluxo.percentualDoEstimado !== null && (
+              <>
+                <span aria-hidden>·</span>
+                <span>{d.fluxo.percentualDoEstimado}% do estimado</span>
+              </>
+            )}
+          </div>
+        ) : (
+          <p role="note" className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span>{d.aviso}</span>
+          </p>
+        )}
       </div>
 
       {/* linha de corte — separa o número-herói do detalhamento, como o

@@ -51,3 +51,25 @@ create table if not exists public.finan_metas (
 create or replace function public.get_my_workspace_id() returns uuid language sql stable as $$
   select nullif(current_setting('app.ws', true), '')::uuid
 $$;
+
+-- Pacote E: colunas e tabelas de saldo inicial, cartões e faturas (só o que as funções usam)
+alter table public.finan_cartoes add column if not exists dia_fechamento int;
+alter table public.finan_cartoes add column if not exists dia_vencimento int;
+alter table public.finan_cartoes add column if not exists limite numeric;
+create table if not exists public.finan_mes_notas (
+  id uuid primary key default gen_random_uuid(), workspace_id uuid not null,
+  ano int not null, mes int not null, notas text, saldo_inicial numeric,
+  unique (workspace_id, ano, mes)
+);
+create table if not exists public.finan_faturas_cartao (
+  id uuid primary key default gen_random_uuid(), workspace_id uuid not null,
+  card_id uuid not null, ano int not null, mes int not null, valor_pago numeric not null default 0,
+  unique (card_id, ano, mes)
+);
+create table if not exists public.finan_cartao_fatura_inicial (
+  id uuid primary key default gen_random_uuid(), workspace_id uuid not null,
+  card_id uuid not null, ano int not null, mes int not null, valor numeric not null default 0,
+  unique (card_id, ano, mes)
+);
+
+create or replace function public.workspace_has_modulo(p text) returns boolean language sql stable as $$ select true $$;

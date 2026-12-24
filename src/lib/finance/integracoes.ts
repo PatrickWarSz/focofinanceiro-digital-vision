@@ -62,6 +62,14 @@ const OPERACOES: Record<string, string> = {
   criar_transferencia: "Registrou uma transferência entre contas",
   apagar_transferencia: "Apagou uma transferência",
   transferencias: "Consultou transferências",
+  ajustar_saldo_inicial: "Ajustou o saldo inicial do mês",
+  ajustar_planejamento: "Ajustou o esperado do mês",
+  criar_cartao: "Criou um cartão",
+  editar_cartao: "Editou um cartão",
+  registrar_pagamento_fatura: "Registrou um pagamento de fatura",
+  apagar_pagamento_fatura: "Apagou um pagamento de fatura",
+  ajustar_fatura_inicial: "Ajustou a fatura inicial de um cartão",
+  fatura_pagamentos: "Consultou pagamentos de fatura",
   chave_criada: "Chave criada",
   chave_revogada: "Chave revogada",
 };
@@ -96,6 +104,18 @@ const CODIGOS: Record<string, string> = {
   conta_destino_invalida: "conta de destino inválida",
   data_invalida: "data inválida",
   transferencia_nao_encontrada: "transferência não encontrada",
+  periodo_invalido: "mês inválido",
+  cartao_duplicado: "já existia um cartão com esse nome",
+  cartao_nao_encontrado: "cartão não encontrado",
+  cartao_ambiguo: "mais de um cartão com esse nome",
+  dia_invalido: "dia inválido (de 1 a 31)",
+  limite_invalido: "limite inválido",
+  nada_para_alterar: "nenhum campo para alterar",
+  pagamento_nao_encontrado: "pagamento não encontrado",
+  possivel_pagamento_ja_lancado: "esse pagamento parece já estar lançado (nada foi registrado)",
+  item_duplicado: "categoria repetida na lista",
+  itens_invalidos: "lista de categorias inválida",
+  categoria_sem_planejamento: "forma de pagamento ou meta não tem esperado por categoria",
 };
 
 export function descricaoCodigo(codigo: string | null): string | null {

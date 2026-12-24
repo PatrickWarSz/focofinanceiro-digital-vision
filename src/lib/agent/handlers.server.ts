@@ -1,5 +1,7 @@
 import { AgentError, agentCategorias, agentCriarLancamento, agentMe, agentMes } from "./core";
 import { agentApagarCategoria, agentCriarCategoria, agentRenomearCategoria } from "./categorias";
+import { agentAjustarFaturaInicial, agentApagarPagamentoFatura, agentCartoes, agentCriarCartao, agentEditarCartao, agentRegistrarPagamentoFatura } from "./cartoes";
+import { agentAjustarPlanejamento, agentAjustarSaldoInicial, agentPlanejamento, agentSaldoInicial } from "./saldo";
 import { agentApagarTransferencia, agentCriarTransferencia, agentListarTransferencias } from "./transferencias";
 import {
   agentAjustarDivida,
@@ -60,6 +62,40 @@ export const handleApagarLancamento = (request: Request, id: string) =>
     const confirmar = ["true", "1", "sim"].includes((query(request).get("confirmar") ?? "").toLowerCase());
     return agentApagarLancamento(createAgentDeps(), key, id, confirmar);
   });
+
+export const handleCartoes = (request: Request) =>
+  runAgent(request, (key) => agentCartoes(createAgentDeps(), key, query(request).get("mes")));
+
+export const handleCriarCartao = (request: Request) =>
+  runAgent(request, async (key) => agentCriarCartao(createAgentDeps(), key, await readJsonBody(request)));
+
+export const handleEditarCartao = (request: Request, id: string) =>
+  runAgent(request, async (key) => agentEditarCartao(createAgentDeps(), key, id, await readJsonBody(request)));
+
+export const handlePagamentoFatura = (request: Request, id: string) =>
+  runAgent(request, async (key) =>
+    agentRegistrarPagamentoFatura(createAgentDeps(), key, id, await readJsonBody(request), idem(request)),
+  );
+
+export const handleApagarPagamentoFatura = (request: Request, id: string, pagamentoId: string) =>
+  runAgent(request, (key) => agentApagarPagamentoFatura(createAgentDeps(), key, id, pagamentoId));
+
+export const handleFaturaInicial = (request: Request, id: string, periodo: string) =>
+  runAgent(request, async (key) =>
+    agentAjustarFaturaInicial(createAgentDeps(), key, id, periodo, await readJsonBody(request)),
+  );
+
+export const handleSaldoInicial = (request: Request, periodo: string) =>
+  runAgent(request, (key) => agentSaldoInicial(createAgentDeps(), key, periodo));
+
+export const handleAjustarSaldoInicial = (request: Request, periodo: string) =>
+  runAgent(request, async (key) => agentAjustarSaldoInicial(createAgentDeps(), key, periodo, await readJsonBody(request)));
+
+export const handlePlanejamento = (request: Request, periodo: string) =>
+  runAgent(request, (key) => agentPlanejamento(createAgentDeps(), key, periodo));
+
+export const handleAjustarPlanejamento = (request: Request, periodo: string) =>
+  runAgent(request, async (key) => agentAjustarPlanejamento(createAgentDeps(), key, periodo, await readJsonBody(request)));
 
 export const handleCriarCategoria = (request: Request) =>
   runAgent(request, async (key) => agentCriarCategoria(createAgentDeps(), key, await readJsonBody(request)));

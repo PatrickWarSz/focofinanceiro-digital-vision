@@ -1,5 +1,6 @@
 import { MONTHS, type FinanceState, type MonthData, type MonthKey } from "./types";
 import { numberToMonthKey } from "./monthMap";
+import { aplicarPagamentosFatura } from "./faturas";
 
 // Monta o FinanceState a partir das linhas cruas do banco (mesmo formato que
 // o app carrega em loadFinanceState). Usado pela API de agentes, que recebe as
@@ -21,6 +22,8 @@ export interface FinanceRows {
   snowball: Row[];
   dividas_lancamentos: Row[];
   notas: Row[];
+  /** Pagamentos de fatura registrados um a um (opcional: bancos antigos não têm). */
+  pagamentos_fatura?: Row[];
 }
 
 function emptyMonth(): MonthData {
@@ -52,6 +55,8 @@ export function buildFinanceStateFromRows(ano: number, rows: FinanceRows): Finan
       valorPago: Number(row.valor_pago),
     });
   }
+  // Pagamentos registrados somam ao "pago" (mesma regra da tela, módulo compartilhado).
+  aplicarPagamentosFatura(meses, (rows.pagamentos_fatura ?? []) as never);
   for (const row of rows.contribuicoes) {
     meses[numberToMonthKey(row.mes)].contributions.push({
       id: row.id,
@@ -79,7 +84,10 @@ export function buildFinanceStateFromRows(ano: number, rows: FinanceRows): Finan
     });
   }
   for (const row of rows.notas) {
-    meses[numberToMonthKey(row.mes)].notas = row.notas ?? "";
+    const m = meses[numberToMonthKey(row.mes)];
+    m.notas = row.notas ?? "";
+    // null = "não informado" (diferente de zero). Mesma regra da carga da tela.
+    m.saldoInicial = row.saldo_inicial != null ? Number(row.saldo_inicial) : null;
   }
 
   const faturaInicialByCard: Record<string, Partial<Record<MonthKey, number>>> = {};
@@ -99,6 +107,9 @@ export function buildFinanceStateFromRows(ano: number, rows: FinanceRows): Finan
     cartoes: rows.cartoes.map((c) => ({
       id: c.id,
       nome: c.nome,
+      diaFechamento: c.dia_fechamento != null ? Number(c.dia_fechamento) : null,
+      diaVencimento: c.dia_vencimento != null ? Number(c.dia_vencimento) : null,
+      limite: c.limite != null ? Number(c.limite) : null,
       faturaInicial: faturaInicialByCard[c.id] ?? {},
     })),
     meses,

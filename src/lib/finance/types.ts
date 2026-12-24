@@ -79,74 +79,6 @@ export const CATEGORY_COLORS = [
  * Base: material "Exemplos de Gastos" + práticas comuns de educação
  * financeira (orçamento 50/30/20, custo fixo x variável).
  */
-export const DEFAULT_ESSENCIAIS: string[] = [
-  // Moradia
-  "Aluguel",
-  "Prestação da casa (financiamento)",
-  "Condomínio",
-  "IPTU",
-  "Luz",
-  "Água",
-  "Gás",
-  "Internet",
-  "Telefone / Celular",
-  "Manutenção da casa",
-  // Alimentação e cuidados
-  "Alimentação",
-  "Mercado",
-  "Higiene e limpeza",
-  // Saúde
-  "Plano de saúde",
-  "Saúde (exames, medicamentos, consultas)",
-  "Odontologia",
-  // Transporte
-  "Seguro carro",
-  "IPVA / Licenciamento",
-  "Transporte",
-  "Gasolina",
-  // Educação
-  "Faculdade",
-  "Escola",
-  // Família e obrigações
-  "Pensão / Ajuda familiar",
-  "Creche / Babá",
-  "Impostos e taxas",
-  "Seguro de vida",
-  "Previdência / INSS",
-  "Parcelas de dívidas e empréstimos",
-];
-
-export const DEFAULT_NAO_ESSENCIAIS: string[] = [
-  "Lazer (cinema, restaurante)",
-  "iFood / Delivery",
-  "Streaming (Netflix, Spotify)",
-  "Assinaturas e apps",
-  "Roupas",
-  "Calçados",
-  "Maquiagens",
-  "Acessórios",
-  "Livros",
-  "Presentes",
-  "Cursos",
-  "Manutenção do carro",
-  "Doações",
-  "Eletrônicos",
-  "Decoração pra casa",
-  "Uber / Táxi",
-  "Ingressos para eventos",
-  "Compras em aplicativos",
-  "Pessoal (salão, manicure, skin care)",
-  "Academia / Esportes",
-  "Viagens e passeios",
-  "Bares e happy hour",
-  "Cafeteria / Lanches fora",
-  "Jogos e hobbies",
-  "Pets (petiscos, banho e tosa)",
-  "Bebidas e cigarro",
-  "Festas e comemorações",
-  "Compras por impulso",
-];
-
 export interface Category {
   id: string;
   nome: string;
@@ -169,9 +101,26 @@ export interface EstimateRow {
   estimado: number;
 }
 
+/** Um pagamento de fatura (registro único, com valor, data e origem). */
+export interface FaturaPagamento {
+  id: string;
+  data: string; // AAAA-MM-DD, dia em que o dinheiro saiu
+  valor: number;
+  /** "manual" (tela) ou "agente" (assistente). */
+  origem?: string;
+}
+
 export interface CardInvoice {
   cardId: string;
+  /**
+   * Total pago da fatura deste mês = `valorBase` (valor antigo, digitado direto na tabela) +
+   * soma dos `pagamentos` registrados. É este número que entra nas saídas do mês e no
+   * "restante", então o pagamento conta UMA vez, venha de onde vier.
+   */
   valorPago: number;
+  /** Parte do "pago" que não tem registro individual (o valor digitado direto). */
+  valorBase?: number;
+  pagamentos?: FaturaPagamento[];
 }
 
 export interface Contribution {

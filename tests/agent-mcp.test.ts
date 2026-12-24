@@ -62,7 +62,7 @@ describe("handshake", () => {
 });
 
 describe("tools/list", () => {
-  test("expõe as 13 ferramentas com schema e dicas de leitura", async () => {
+  test("expõe as 23 ferramentas com schema e dicas de leitura", async () => {
     const { deps } = fake({});
     const r: any = await tratarMensagemMcp(deps, "k", msg("tools/list"));
     const nomes = r.result.tools.map((t: any) => t.name);
@@ -78,6 +78,16 @@ describe("tools/list", () => {
       "renomear_categoria",
       "apagar_categoria",
       "registrar_transferencia",
+      "consultar_saldo_inicial",
+      "ajustar_saldo_inicial",
+      "consultar_planejamento",
+      "ajustar_planejamento",
+      "listar_cartoes",
+      "criar_cartao",
+      "editar_cartao",
+      "registrar_pagamento_fatura",
+      "apagar_pagamento_fatura",
+      "ajustar_fatura_inicial",
       "consultar_transferencias",
       "apagar_transferencia",
     ]);
@@ -88,7 +98,7 @@ describe("tools/list", () => {
     const gasto = r.result.tools.find((t: any) => t.name === "lancar_gasto");
     expect(gasto.inputSchema.required).toContain("idempotency_key");
     expect(r.result.tools.find((t: any) => t.name === "consultar_mes").annotations.readOnlyHint).toBe(true);
-    expect(FERRAMENTAS.length).toBe(13);
+    expect(FERRAMENTAS.length).toBe(23);
   });
 });
 

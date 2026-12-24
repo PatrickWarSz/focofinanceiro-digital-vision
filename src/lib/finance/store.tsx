@@ -24,7 +24,10 @@ import type {
   SnowballDebt,
   DividaLancamento,
 } from "./types";
-import { MONTHS, DEFAULT_ESSENCIAIS, DEFAULT_NAO_ESSENCIAIS } from "./types";
+import { planejarNovoTotalPago, possiveisPagamentosJaLancados } from "./faturas";
+import { formatBRL } from "./format";
+import { MONTHS } from "./types";
+import { TAMANHO_SEMENTE_ANTIGA_DO_BANCO, sementeFaltante } from "./categorias-padrao";
 import { periodoKey, numberToMonthKey } from "./monthMap";
 import { monthSummary, cardInvoiceAtual } from "./summary";
 import {
@@ -34,6 +37,8 @@ import {
   loadMonthEstimates,
   dividaLancamentosApi,
   transferenciasApi,
+  pagamentosFaturaApi,
+  categoriasTelaApi,
   resetAllCloud,
   type DividaLancamentoRow,
 } from "./api";
@@ -124,39 +129,26 @@ function skeletonState(ano = new Date().getFullYear()): FinanceState {
 }
 
 /**
- * Insere as categorias padrão de essenciais / não essenciais que ainda não
- * existem no workspace. Roda uma única vez por workspace (flag em
- * localStorage), então exclusões feitas pelo usuário depois são respeitadas.
- *
- * Importante: comparamos por NOME, não "grupo está vazio" — o seed do banco
- * (finan_seed_categorias_padrao) já cria algumas categorias, o que antes
- * fazia a lista completa nunca ser inserida.
+ * Completa a semente enxuta (essenciais e não essenciais) só em conta NOVA: a função do banco
+ * (finan_seed_categorias_padrao) já cria a base e aqui entra o que faltar, comparando pelo
+ * nome-base (sem acento, caixa nem texto entre parênteses, a mesma chave de duplicidade da API).
+ * Roda uma vez por workspace e dispositivo (flag em localStorage), então exclusões feitas pelo
+ * usuário depois são respeitadas. Conta que já tem mais categorias do que a semente antiga do
+ * banco criava é considerada personalizada e NÃO recebe nada (nem em outro dispositivo).
  */
 async function seedDefaultCategoriasIfNeeded(
   workspaceId: string,
   loaded: FinanceState,
 ): Promise<Category[]> {
   const extras: Category[] = [];
-  const groups: { grupo: Category["grupo"]; names: string[]; flag: string }[] = [
-    {
-      grupo: "essencial",
-      names: DEFAULT_ESSENCIAIS,
-      flag: `finan_seed_essenciais_v2_${workspaceId}`,
-    },
-    {
-      grupo: "nao_essencial",
-      names: DEFAULT_NAO_ESSENCIAIS,
-      flag: `finan_seed_nao_essenciais_v2_${workspaceId}`,
-    },
+  if (loaded.categorias.length > TAMANHO_SEMENTE_ANTIGA_DO_BANCO) return extras;
+  const groups: { grupo: Category["grupo"]; flag: string }[] = [
+    { grupo: "essencial", flag: `finan_seed_essenciais_v2_${workspaceId}` },
+    { grupo: "nao_essencial", flag: `finan_seed_nao_essenciais_v2_${workspaceId}` },
   ];
-  const norm = (s: string) => s.trim().toLowerCase();
   for (const g of groups) {
     if (typeof localStorage !== "undefined" && localStorage.getItem(g.flag)) continue;
-    const existentes = new Set(
-      loaded.categorias.filter((c) => c.grupo === g.grupo).map((c) => norm(c.nome)),
-    );
-    for (const nome of g.names) {
-      if (existentes.has(norm(nome))) continue;
+    for (const nome of sementeFaltante(g.grupo, [...loaded.categorias, ...extras])) {
       const id = crypto.randomUUID();
       extras.push({ id, nome, grupo: g.grupo });
       sync(categoriasApi.insert(id, nome, g.grupo), "seedDefault");
@@ -191,6 +183,13 @@ function sync(promise: PromiseLike<{ error: unknown } | unknown> | unknown, labe
     });
 }
 
+export type ResultadoAcaoCategoria = { ok: true } | { ok: false; mensagem: string };
+export interface UsoCategoria {
+  lancamentos: number;
+  compromissos: number;
+  recorrencias: number;
+}
+
 interface Ctx {
   state: FinanceState;
   setState: (updater: (s: FinanceState) => FinanceState) => void;
@@ -204,6 +203,12 @@ interface Ctx {
 
   updateCategoria: (id: string, patch: Partial<Category>) => void;
   removeCategoria: (id: string) => void;
+  /** Criar, renomear e apagar categoria com as regras da integração (mesma mensagem de recusa). */
+  criarCategoria: (nome: string, grupo: Category["grupo"]) => Promise<ResultadoAcaoCategoria>;
+  renomearCategoria: (id: string, nome: string) => Promise<ResultadoAcaoCategoria>;
+  /** Quanto a categoria é usada (null se o banco ainda não tem a função: migração não rodada). */
+  usoDaCategoria: (id: string) => Promise<UsoCategoria | null>;
+  apagarCategoria: (id: string, destinoId?: string | null) => Promise<ResultadoAcaoCategoria>;
 
   // Cartões
   addCartao: (
@@ -222,7 +227,10 @@ interface Ctx {
     categoriaId: string,
     estimado: number,
   ) => void;
+  /** Digita o NOVO TOTAL pago da fatura do mês (soma de tudo: valor antigo + pagamentos registrados). */
   setInvoicePago: (mes: MonthKey, cardId: string, valor: number) => void;
+  /** Apaga um pagamento de fatura registrado (desfaz o "pago" e a saída do mês). */
+  removePagamentoFatura: (mes: MonthKey, cardId: string, pagamentoId: string) => Promise<boolean>;
 
   // Transações
   addTransaction: (mes: MonthKey, t: Omit<Transaction, "id">) => void;
@@ -497,6 +505,83 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }));
         sync(categoriasApi.update(id, patch), "updateCategoria");
       },
+      // ---- Categorias com as regras da integração (db/20261223_categorias_tela_semente.sql) ----
+      // Se o banco ainda não tem as funções novas, cai no jeito antigo (sem as regras novas).
+      criarCategoria: async (nome, grupo) => {
+        try {
+          const r = await categoriasTelaApi.criar(nome, grupo);
+          if (r.kind === "indisponivel") {
+            const id = crypto.randomUUID();
+            _setState((s) => ({ ...s, categorias: [...s.categorias, { id, nome: nome.trim(), grupo }] }));
+            sync(categoriasApi.insert(id, nome.trim(), grupo), "criarCategoria.legado");
+            return { ok: true };
+          }
+          if (r.kind === "recusa") return { ok: false, mensagem: r.mensagem };
+          const c = r.dados.categoria as { id: string; nome: string; grupo: Category["grupo"] };
+          _setState((s) => ({ ...s, categorias: [...s.categorias, { id: c.id, nome: c.nome, grupo: c.grupo }] }));
+          return { ok: true };
+        } catch (e) {
+          console.error("[finance/store] criarCategoria", e);
+          return { ok: false, mensagem: "Não consegui salvar a categoria. Confira a internet e tente de novo." };
+        }
+      },
+      renomearCategoria: async (id, nome) => {
+        try {
+          const r = await categoriasTelaApi.renomear(id, nome);
+          if (r.kind === "indisponivel") {
+            _setState((s) => ({ ...s, categorias: s.categorias.map((c) => (c.id === id ? { ...c, nome: nome.trim() } : c)) }));
+            sync(categoriasApi.update(id, { nome: nome.trim() }), "renomearCategoria.legado");
+            return { ok: true };
+          }
+          if (r.kind === "recusa") return { ok: false, mensagem: r.mensagem };
+          const c = r.dados.categoria as { nome: string };
+          _setState((s) => ({ ...s, categorias: s.categorias.map((x) => (x.id === id ? { ...x, nome: c.nome } : x)) }));
+          return { ok: true };
+        } catch (e) {
+          console.error("[finance/store] renomearCategoria", e);
+          return { ok: false, mensagem: "Não consegui salvar o novo nome. Confira a internet e tente de novo." };
+        }
+      },
+      usoDaCategoria: async (id) => {
+        try {
+          const r = await categoriasTelaApi.uso(id);
+          if (r.kind !== "ok") return null;
+          return {
+            lancamentos: Number(r.dados.lancamentos ?? 0),
+            compromissos: Number(r.dados.compromissos ?? 0),
+            recorrencias: Number(r.dados.recorrencias ?? 0),
+          };
+        } catch (e) {
+          console.error("[finance/store] usoDaCategoria", e);
+          return null;
+        }
+      },
+      apagarCategoria: async (id, destinoId) => {
+        try {
+          const r = await categoriasTelaApi.apagar(id, destinoId);
+          if (r.kind === "indisponivel") {
+            _setState((s) => ({ ...s, categorias: s.categorias.filter((c) => c.id !== id) }));
+            sync(categoriasApi.remove(id), "apagarCategoria.legado");
+            return { ok: true };
+          }
+          if (r.kind === "recusa") return { ok: false, mensagem: r.mensagem };
+          // Lançamentos, recorrências e planejamento mudaram de categoria no servidor: recarrega o ano.
+          if (Number(r.dados.lancamentos_movidos ?? 0) > 0 || r.dados.destino) {
+            try {
+              const novo = await loadFinanceState(state.ano);
+              _setState(() => novo);
+              return { ok: true };
+            } catch {
+              /* sem rede para recarregar: pelo menos tira a categoria da lista */
+            }
+          }
+          _setState((s) => ({ ...s, categorias: s.categorias.filter((c) => c.id !== id) }));
+          return { ok: true };
+        } catch (e) {
+          console.error("[finance/store] apagarCategoria", e);
+          return { ok: false, mensagem: "Não consegui apagar a categoria. Confira a internet e tente de novo." };
+        }
+      },
       removeCategoria: (id) => {
         _setState((s) => ({ ...s, categorias: s.categorias.filter((c) => c.id !== id) }));
         sync(categoriasApi.remove(id), "removeCategoria");
@@ -558,15 +643,74 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         sync(mesApi.setEstimado(state.ano, mes, grupo, categoriaId, estimado), "setEstimado");
       },
       setInvoicePago: (mes, cardId, valor) => {
+        // O valor digitado é o TOTAL pago. Os pagamentos registrados um a um já fazem parte dele;
+        // só a parte "sem registro individual" (valorBase) é ajustada. Assim nunca soma em dobro.
+        const atual = state.meses[mes].invoices.find((i) => i.cardId === cardId);
+        const plano = planejarNovoTotalPago(atual, valor);
+        if (!plano.ok) {
+          toast.error(plano.mensagem);
+          return;
+        }
+        const aumento = valor - (atual?.valorPago ?? 0);
+        if (aumento > 0.005 && typeof window !== "undefined") {
+          // Se já existe um lançamento comum que parece ser este pagamento, conta duas vezes: pergunta antes.
+          const parecidos = possiveisPagamentosJaLancados(state, mes, cardId, aumento);
+          if (parecidos.length > 0) {
+            const l = parecidos[0];
+            const quando = `${l.data.slice(8, 10)}/${l.data.slice(5, 7)}`;
+            const seguir = window.confirm(
+              `Já existe o lançamento "${l.descricao}" de ${formatBRL(l.valor)} em ${quando}, que parece ser este mesmo pagamento. ` +
+                "Se você registrar o pagamento aqui também, ele será contado duas vezes nas saídas.\n\nRegistrar mesmo assim?",
+            );
+            if (!seguir) return;
+          }
+        }
         _setState((s) => {
           const md = s.meses[mes];
           const exists = md.invoices.some((i) => i.cardId === cardId);
           const invoices = exists
-            ? md.invoices.map((i) => (i.cardId === cardId ? { ...i, valorPago: valor } : i))
-            : [...md.invoices, { cardId, valorPago: valor }];
+            ? md.invoices.map((i) => (i.cardId === cardId ? { ...i, valorPago: valor, valorBase: plano.valorBase } : i))
+            : [...md.invoices, { cardId, valorPago: valor, valorBase: plano.valorBase }];
           return { ...s, meses: { ...s.meses, [mes]: { ...md, invoices } } };
         });
-        sync(mesApi.setInvoicePago(state.ano, mes, cardId, valor), "setInvoicePago");
+        sync(mesApi.setInvoicePago(state.ano, mes, cardId, plano.valorBase), "setInvoicePago");
+      },
+      removePagamentoFatura: async (mes, cardId, pagamentoId) => {
+        const inv = state.meses[mes].invoices.find((i) => i.cardId === cardId);
+        const pagamento = inv?.pagamentos?.find((p) => p.id === pagamentoId);
+        if (!inv || !pagamento) return false;
+        const desfazer = (s: FinanceState): FinanceState => {
+          const md = s.meses[mes];
+          const invoices = md.invoices.map((i) =>
+            i.cardId === cardId
+              ? {
+                  ...i,
+                  pagamentos: (i.pagamentos ?? []).filter((p) => p.id !== pagamentoId),
+                  valorPago: Math.round((i.valorPago - pagamento.valor) * 100) / 100,
+                }
+              : i,
+          );
+          return { ...s, meses: { ...s.meses, [mes]: { ...md, invoices } } };
+        };
+        _setState(desfazer);
+        try {
+          const { error } = await pagamentosFaturaApi.remove(pagamentoId);
+          if (error) throw error;
+          return true;
+        } catch (e) {
+          console.error("[finance/store] removePagamentoFatura", e);
+          _setState((s) => {
+            const md = s.meses[mes];
+            const invoices = md.invoices.map((i) =>
+              i.cardId === cardId
+                ? { ...i, pagamentos: [...(i.pagamentos ?? []), pagamento], valorPago: Math.round((i.valorPago + pagamento.valor) * 100) / 100 }
+                : i,
+            );
+            return { ...s, meses: { ...s.meses, [mes]: { ...md, invoices } } };
+          });
+          toast.error("Não consegui apagar o pagamento. Confira a internet e tente de novo.");
+          return false;
+        }
       },
 
           // ---------------- Transações ----------------
@@ -1070,11 +1214,19 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                     "importJSON.estimado",
                   );
               }
-              for (const inv of md.invoices)
+              for (const inv of md.invoices) {
+                // Grava só a parte "sem registro individual": os pagamentos registrados voltam um a um
+                // logo abaixo. Gravar o total aqui contaria esses pagamentos duas vezes.
                 sync(
-                  mesApi.setInvoicePago(parsed.ano, mes, inv.cardId, inv.valorPago),
+                  mesApi.setInvoicePago(parsed.ano, mes, inv.cardId, inv.valorBase ?? inv.valorPago),
                   "importJSON.invoice",
                 );
+                for (const p of inv.pagamentos ?? [])
+                  sync(
+                    pagamentosFaturaApi.insert({ id: p.id, cardId: inv.cardId, ano: parsed.ano, mes, data: p.data, valor: p.valor }),
+                    "importJSON.pagamentoFatura",
+                  );
+              }
               for (const t of md.transactions)
                 sync(transacoesApi.insert(t.id, mes, parsed.ano, t), "importJSON.transacao");
               for (const c of md.contributions)
